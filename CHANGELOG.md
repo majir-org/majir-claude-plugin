@@ -7,6 +7,13 @@
 - Shopping skill: calls `search_my_offers` consistently with optional sign-in, and routes saved-offer detail lookups through `get_my_offer` alongside `get_offer`.
 - Saved-offers skill: calls `get_my_account` only when signed in, avoiding an unnecessary auth prompt when `list_my_offers` returns a signed-out note.
 - CI compliance: moves lock verification inline in `.github/workflows/workflow-lock.yml`, removes `.github/scripts/verify-actions-lock.sh` for Claude directory compliance, and adds an inline script/version guard in `.github/workflows/security-hygiene.yml`.
+- Shopping skill, from a 121-question test of the plugin in November 2026:
+  - Copy links exactly as returned and keep each with its own product. Broken or swapped links were the most common single mistake, in 8 of 90 shopping answers.
+  - Compare every returned price, per unit for multi-packs, before calling an option the cheapest or within budget.
+  - Claim an ingredient, shade match or SPF only when the result states it.
+  - At most one best pick and two alternatives, one product each, with no draft text.
+  - Prescription and age-restricted questions get no product list or prices, and a health problem that is not getting better is pointed to a pharmacist or doctor instead of a product search.
+- Saved-offers skill: codes and links are copied exactly as returned.
 - No connector changes.
 
 ## 1.1.3

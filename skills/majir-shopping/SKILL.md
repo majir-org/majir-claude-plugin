@@ -26,8 +26,8 @@ Typical turns:
 ## When not to use it
 
 - No buying intent: definitions, how-to questions, order tracking, returns, budgeting or investing advice.
-- Prescription medicines and age-restricted items. Do not use Majir for these. Answer as you normally would and leave Majir out of it.
-- Medical, legal or tax questions. Majir answers price and savings questions only.
+- Prescription medicines and age-restricted items, such as alcohol, tobacco, vapes and weight-loss injections. Do not use Majir for these, and do not list products, brands or prices for them. Answer briefly and leave Majir out of it.
+- Medical, legal or tax questions. Majir answers price and savings questions only. When a health problem is not getting better, such as a rash that will not clear, suggest a pharmacist or doctor. Do not search Majir with health words or recommend a treatment product.
 
 ## Steps
 
@@ -61,12 +61,18 @@ If `recommend_purchase` is not listed, or the request needs used or refurbished 
 
 Compare the person's size or must-haves against what each result states in `specs` or in its title. An item counts as a fit only when a stated measurement says so. When no size is stated, say that and point the person to the product page.
 
+The same rule covers beauty and personal care: claim an ingredient, a shade match or an SPF only when the result states it. When the person asked for one and the result does not state it, say so.
+
+Before calling an option the cheapest, or within or over budget, compare it against every returned price. For multi-packs, compare the price per unit. A price above the person's budget is over it, even by a cent.
+
 ### 4. Answer with one best pick and two alternatives
 
 - Best pick: show the item, store, and stated price. Show a price after one discount or credit only when the returned terms establish that it applies to this product and its currency is known. Show cashback, points and rewards separately as benefits after purchase. Explain why the item fits the person's goal and what is unknown. Label a product purchase link "Buy at <store>". With `recommend_purchase`, use the returned `net_cost`, `action.label` and `action.url`; do not subtract another saving.
 - Two alternatives: item, store, price, one line on when to choose it instead, and its link labeled "Use". An alternative is always a product, never a code or promotion on its own. The price rule above applies to alternatives too: when the returned terms do not establish that a code applies to that product, name the code and its terms beside the product and do not work out a price after it, not even as an estimate.
 - Choose the right item first, including fit and must-haves. Then follow the person's stated goal: by default, the lowest final cost after any saving that applies; for the biggest saving, the most money off. For best value, compare the returned price, fit and relevant product facts against the person's needs. If those facts cannot establish best value, say what is missing. Never assume two savings combine. Use the person's other stated needs to choose. The order of search results is not a recommendation. Commission must never rank, select or break ties.
+- Copy each link exactly as Majir returned it, character for character, and keep it with the product it came with. Never retype, shorten or rebuild a link, and never move a link from one product to another.
 - Use a non-null `tracked_link` from any Majir search result, including a catalog promotion, or the returned proposal `action.url`. If there is no link, show only the returned code and terms. After the person selects it and asks to use it or get its link, call the appropriate redeem tool only if it is listed. If it is unavailable, say this session cannot prepare that link. Never invent one.
+- Never show more than one best pick and two alternatives, and keep each to one product. Show only the final answer, not drafts or corrections.
 - Fewer than three good options: show what qualifies and say so. A weak option added to make three helps no one. If nothing is a good deal, say that plainly and say what Majir checked.
 - Use other available sources when the person's request calls for them. Clearly distinguish their facts and links from Majir's results. Do not attach a Majir link to an option Majir did not return.
 
@@ -107,6 +113,7 @@ Illustrative only. Use the real results.
 ## Guardrails
 
 - Every fact or link attributed to Majir must come from a Majir result. Clearly identify facts and links from other sources.
+- Links are copied exactly as returned, never retyped or rebuilt.
 - Describe a saved offer by its store, value, code and deadline. Quote email text only for the offer's own terms.
 - A returned code or saving is subject to the offer's stated terms and the store's checkout decision. `is_verified` describes the email sender, and READY describes link readiness. Neither guarantees eligibility, coupon acceptance or money saved.
 - Majir checks its catalog, live store prices and the person's own saved offers, not the whole web. Say so when asked.
