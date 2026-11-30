@@ -13,9 +13,7 @@ on:
       - develop
       - main
     paths:
-      - "skills/**"
-      - ".claude-plugin/**"
-      - ".mcp.json"
+      - "plugin/**"
       - ".github/workflows/skill-scan.yml"
 
 permissions:
@@ -41,7 +39,7 @@ jobs:
       - name: Scan agent skills
         run: |
           set -euo pipefail
-          skill-scanner scan-all skills --recursive --format json --output-json "$RUNNER_TEMP/skill-scan.json" > /dev/null
+          skill-scanner scan-all plugin/skills --recursive --format json --output-json "$RUNNER_TEMP/skill-scan.json" > /dev/null
           python - "$RUNNER_TEMP/skill-scan.json" "$GITHUB_WORKSPACE" <<'PY'
           import json
           import os
@@ -54,7 +52,7 @@ jobs:
           results = report.get("results") or []
           # Cisco 2.1.0 can exit successfully with skipped skills, analyzer
           # failures, or metadata-only loader results. Require every input.
-          skills = workspace / "skills"
+          skills = workspace / "plugin" / "skills"
           expected = {manifest.parent.resolve() for manifest in skills.rglob("SKILL.md")}
           scanned = []
           if not expected or not isinstance(results, list):

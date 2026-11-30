@@ -27,9 +27,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          if git check-ignore --no-index -q .claude-plugin/plugin.json; then
-            echo "::error::.claude-plugin/plugin.json is ignored by .gitignore"
-            git check-ignore -v --no-index .claude-plugin/plugin.json || true
+          if git check-ignore --no-index -q plugin/.claude-plugin/plugin.json; then
+            echo "::error::plugin/.claude-plugin/plugin.json is ignored by .gitignore"
+            git check-ignore -v --no-index plugin/.claude-plugin/plugin.json || true
             exit 1
           fi
 
@@ -58,7 +58,7 @@ jobs:
               mode = meta.split(" ", 1)[0]
               entries.append((mode, rel))
 
-          allowed_exact = {"LICENSE", ".gitignore", ".github/CODEOWNERS", ".github/workflows/actions.lock"}
+          allowed_exact = {"LICENSE", "plugin/LICENSE", ".gitignore", ".github/CODEOWNERS", ".github/workflows/actions.lock"}
           allowed_exts = {".md", ".json", ".yml", ".yaml", ".png"}
           script_dir_re = re.compile(r"(^|/)(scripts|\.github/scripts)/")
           bad_files = []
@@ -83,9 +83,9 @@ jobs:
               print("::error::Tracked file(s) violate Claude directory policy for unverified orgs:", bad_files, file=sys.stderr)
               sys.exit(1)
 
-          manifest = json.loads(Path(".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+          manifest = json.loads(Path("plugin/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
           plugin_ver = manifest.get("version")
-          changelog_lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          changelog_lines = Path("plugin/CHANGELOG.md").read_text(encoding="utf-8").splitlines()
           first_h2 = next((line.strip() for line in changelog_lines if re.match(r"^##(?:\s|$)", line.lstrip())), None)
           m = re.match(r"^##\s+\[?([0-9]+\.[0-9]+\.[0-9]+)\]?(?:\s|$)", first_h2 or "")
           top_ver = m.group(1) if m else None
@@ -96,14 +96,14 @@ jobs:
           retired = ("propose_best_move", "majir-savings", "majir-redemption")
           text_ext_re = re.compile(r"\.(md|txt|json|yml|yaml)$", re.IGNORECASE)
           for _, rel in entries:
-              if rel == "README.md" or (rel.startswith("skills/") and text_ext_re.search(rel)):
+              if rel in ("README.md", "plugin/README.md") or (rel.startswith("plugin/skills/") and text_ext_re.search(rel)):
                   body = Path(rel).read_text(encoding="utf-8")
                   hits = [term for term in retired if term in body]
                   if hits:
                       print(f"::error::{rel} contains retired references: {hits}", file=sys.stderr)
                       sys.exit(1)
 
-          mcp = json.loads(Path(".mcp.json").read_text(encoding="utf-8"))
+          mcp = json.loads(Path("plugin/.mcp.json").read_text(encoding="utf-8"))
           if mcp.get("mcpServers", {}).get("majir", {}).get("url") != "https://mcp.majir.shop/mcp":
               print("::error::.mcp.json must point to https://mcp.majir.shop/mcp", file=sys.stderr)
               sys.exit(1)
