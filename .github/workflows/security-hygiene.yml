@@ -105,7 +105,7 @@ jobs:
 
           mcp = json.loads(Path("plugin/.mcp.json").read_text(encoding="utf-8"))
           if mcp.get("mcpServers", {}).get("majir", {}).get("url") != "https://mcp.majir.shop/mcp":
-              print("::error::.mcp.json must point to https://mcp.majir.shop/mcp", file=sys.stderr)
+              print("::error::plugin/.mcp.json must point to https://mcp.majir.shop/mcp", file=sys.stderr)
               sys.exit(1)
 
           print(f"Compliance check passed: {len(entries)} tracked files, version {plugin_ver}, zero script files.")

@@ -16,7 +16,7 @@ Majir checks its own catalog of coupons, promo codes and cashback, live store pr
 ## Install
 
 - From Anthropic's directory, once the plugin is listed.
-- For testing before that: in claude.ai, go to Customize, Plugins, Add, Upload plugin, and upload a zip of this repository. In Claude Code, run `claude --plugin-dir ./majir-claude-plugin`.
+- For testing before that: in claude.ai, go to Customize, Plugins, Add, Upload plugin, and upload a zip of the repository's `plugin` folder. In Claude Code, run `claude --plugin-dir ./majir-claude-plugin/plugin`.
 
 Use a tagged release rather than a moving branch, and check that `.mcp.json` points to `https://mcp.majir.shop/mcp`.
 
@@ -49,7 +49,7 @@ Links may earn Majir a commission. Our picks never depend on it. This disclosure
 
 ## Documentation and support
 
-Connector documentation: https://developers.majir.shop/mcp. Security reports: see `SECURITY.md`.
+Connector documentation: https://developers.majir.shop/mcp. Security reports: see the [security policy](https://github.com/majir-org/majir-claude-plugin/blob/main/SECURITY.md).
 
 ## Skill scan validation
 
