@@ -27,7 +27,7 @@ The connector uses OAuth on the hosted Majir server. Finding products and store 
 ## Data
 
 - What Claude sends to Majir: the product words and filters for a search (item, budget, store, condition, must-have words), and the id of an offer you choose. The skills tell Claude to keep names, addresses, emails, phone numbers, account or order numbers and health details out of queries.
-- What Majir returns: structured offer fields (store, title, price, code, savings, deadline, link, and a photo or stated specs when available). Majir returns offer fields from your inbox, never the email text itself. If Claude checks your Majir account, it also receives your connected inbox addresses, their connection and scan status, and your remaining lookups. When you ask to use an offer, Majir records the attempt and returns a tracked link.
+- What Majir returns: structured offer fields (store, title, price, code, savings, deadline, link, and a photo or stated specs when available). Majir returns offer fields from your inbox, never the email text itself.
 - What the plugin stores: nothing. It is Markdown and JSON. The hosted server's data handling is described in Majir's privacy policy at https://majirshop.com/privacy.
 
 ## What Majir never does

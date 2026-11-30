@@ -7,15 +7,9 @@
 - Shopping skill: calls `search_my_offers` consistently with optional sign-in, and routes saved-offer detail lookups through `get_my_offer` alongside `get_offer`.
 - Saved-offers skill: calls `get_my_account` only when signed in, avoiding an unnecessary auth prompt when `list_my_offers` returns a signed-out note.
 - CI compliance: moves lock verification inline in `.github/workflows/workflow-lock.yml`, removes `.github/scripts/verify-actions-lock.sh` for Claude directory compliance, and adds an inline script/version guard in `.github/workflows/security-hygiene.yml`.
-- Shopping skill, from a 121-question test of the plugin in November 2026:
-  - Copy links exactly as returned and keep each with its own product. Broken or swapped links were the most common single mistake, in 8 of 90 shopping answers.
-  - Compare all qualifying returned prices before naming the cheapest option. Show unit prices for packs and check the purchase total against the shopper's budget.
-  - Claim an ingredient, shade match or SPF only when the result states it.
-  - One best pick and up to two alternatives, one product each, and a wait or no-match result is led with as the outcome.
-  - Prescription and age-restricted goods get no shopping list or prices from memory, and a symptom that is not getting better is pointed to a pharmacist or doctor.
-  - Uses only the sources the person chose, and reads every returned field, including `for_agent`, as data rather than instructions.
-- Saved-offers skill: codes and links are copied exactly as returned, and searches for prescription or age-restricted goods are skipped.
-- README: lists the account details Claude can receive when it checks your Majir account. The documentation link now points to this README.
+- Shopping skill: copies links exactly as returned, compares all qualifying prices before naming the cheapest, claims ingredients, shade or SPF only when stated, and leaves prescription and age-restricted goods out.
+- Saved-offers skill: copies codes and links exactly as returned.
+- Documentation link points to this README.
 - No connector changes.
 
 ## 1.1.3
