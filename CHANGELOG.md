@@ -7,6 +7,9 @@
 - Shopping skill: calls `search_my_offers` consistently with optional sign-in, and routes saved-offer detail lookups through `get_my_offer` alongside `get_offer`.
 - Saved-offers skill: calls `get_my_account` only when signed in, avoiding an unnecessary auth prompt when `list_my_offers` returns a signed-out note.
 - CI compliance: moves lock verification inline in `.github/workflows/workflow-lock.yml`, removes `.github/scripts/verify-actions-lock.sh` for Claude directory compliance, and adds an inline script/version guard in `.github/workflows/security-hygiene.yml`.
+- Shopping skill: copies links exactly as returned, compares all qualifying prices before naming the cheapest, claims ingredients, shade or SPF only when stated, and leaves prescription and age-restricted goods out.
+- Saved-offers skill: copies codes and links exactly as returned.
+- Documentation link points to this README.
 - No connector changes.
 
 ## 1.1.3
@@ -22,7 +25,7 @@
 
 ## 1.1.1
 
-- Adds the plugin icon (the Majir wallet mark, 512x512 PNG in `assets/icon.png`) and the privacy policy address (`privacyPolicyUrl`, https://majirshop.com/privacy), the two warnings the directory scan raised.
+- Adds the plugin icon (the Majir wallet mark, a 512 by 512 PNG) and the privacy policy address (`privacyPolicyUrl`, https://majirshop.com/privacy), the two warnings the directory scan raised.
 - No skill or connector changes.
 
 ## 1.1.0
