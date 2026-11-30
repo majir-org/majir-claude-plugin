@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.5
+
+- Moves the plugin into the `plugin` folder and the icon into `.claude-plugin`. Repository tooling stays outside the plugin.
+- No skill or connector changes.
+
 ## 1.1.4
 
 - Shortens both skill descriptions (shopping from 817 to 552 characters, saved offers from 445 to 380). In eval runs the same skills loaded for the same requests before and after.
