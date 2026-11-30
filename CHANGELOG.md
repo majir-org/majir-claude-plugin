@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.4
+
+- Shortens both skill descriptions (shopping from 817 to 552 characters, saved offers from 445 to 380). In eval runs the same skills loaded for the same requests before and after.
+- Shopping skill: an alternative is always a product, never a code on its own, and no price is worked out after a code unless the returned terms establish that the code applies to that product. Before this change, eval runs showed an estimated "price after code" in 5 of 19 answers. After it, 0 of 9.
+- Shopping skill: calls `search_my_offers` consistently with optional sign-in, and routes saved-offer detail lookups through `get_my_offer` alongside `get_offer`.
+- Saved-offers skill: calls `get_my_account` only when signed in, avoiding an unnecessary auth prompt when `list_my_offers` returns a signed-out note.
+- CI compliance: moves lock verification inline in `.github/workflows/workflow-lock.yml`, removes `.github/scripts/verify-actions-lock.sh` for Claude directory compliance, and adds an inline script/version guard in `.github/workflows/security-hygiene.yml`.
+- Shopping skill: copies links exactly as returned, compares all qualifying prices before naming the cheapest, claims ingredients, shade or SPF only when stated, and leaves prescription and age-restricted goods out.
+- Saved-offers skill: copies codes and links exactly as returned.
+- Documentation link points to this README.
+- No connector changes.
+
+## 1.1.3
+
+- Removes the CI helper script `.github/scripts/test_skill_scan.py`. The Claude plugin directory accepts script files only from Verified organizations, and it refused version 1.1.2 for this file. The agent skill scan still runs on pull requests; only its self-test is gone.
+- Adds the three links the directory reads for the plugin's listing: terms of service (`termsOfServiceUrl`), documentation (`documentationUrl`) and support (`supportUrl`). The listing showed no value for them.
+- No skill or connector changes.
+
 ## 1.1.2
 
 - Updates the shopping skill to use the renamed `recommend_purchase` tool when available, preserving the `search_offers` fallback when it is unavailable or used or refurbished listings are needed.
@@ -7,7 +25,7 @@
 
 ## 1.1.1
 
-- Adds the plugin icon (the Majir wallet mark, 512x512 PNG in `assets/icon.png`) and the privacy policy address (`privacyPolicyUrl`, https://majirshop.com/privacy), the two warnings the directory scan raised.
+- Adds the plugin icon (the Majir wallet mark, a 512 by 512 PNG) and the privacy policy address (`privacyPolicyUrl`, https://majirshop.com/privacy), the two warnings the directory scan raised.
 - No skill or connector changes.
 
 ## 1.1.0
