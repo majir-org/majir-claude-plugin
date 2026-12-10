@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 - 2026-12-10
+
+- Declare OpenAI mixed auth (`auth.type: "mixed"`, HTTPS `authorizationUrl` and `tokenUrl`, CIMD) in `.mcp.json` so guest searches work without sign-in.
+- Replace opaque white `icon.png` with transparent 512x512 RGBA mark from `mcp.majir.shop/icon.png`.
+- Add `onboardingSkill` (`skills/get-started/SKILL.md`), host-neutral descriptions across skills and README, and `.agents/plugins/marketplace.json` for Codex.
+
 ## 1.1.5
 
 - Moves the plugin into the `plugin` folder and the icon into `.claude-plugin`. Repository tooling stays outside the plugin.
