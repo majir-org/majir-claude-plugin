@@ -1,8 +1,8 @@
 {
   "name": "majir",
   "displayName": "Majir",
-  "version": "1.1.5",
-  "description": "Compare products and savings with Claude. Majir helps choose a best pick and up to two alternatives from available store listings, coupons and cashback. Sign-in adds saved inbox offers. Majir never buys anything.",
+  "version": "1.2.0",
+  "description": "Compare live store prices, coupons, promo codes, and cashback. Majir gives you one best pick and up to two alternatives. Optional sign-in adds your saved inbox offers. Majir never buys anything.",
   "author": {
     "name": "Majir Inc.",
     "url": "https://majirshop.com"
@@ -15,6 +15,7 @@
   "repository": "https://github.com/majir-org/majir-claude-plugin",
   "license": "MIT",
   "icon": "./.claude-plugin/icon.png",
+  "onboardingSkill": "get-started",
   "keywords": [
     "mcp",
     "shopping",

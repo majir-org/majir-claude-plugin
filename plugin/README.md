@@ -1,6 +1,6 @@
 # Majir Claude Plugin
 
-Compare products and savings with Claude. Majir helps choose a best pick and up to two alternatives from available store listings, coupons and cashback. Sign-in adds saved inbox offers. Majir never buys anything.
+Compare live store prices, coupons, promo codes, and cashback. Majir helps choose a best pick and up to two alternatives from available store listings, coupons and cashback. Sign-in adds saved inbox offers. Majir never buys anything.
 
 The plugin bundles two skills and a reference to the hosted Majir MCP server at `https://mcp.majir.shop/mcp`. It works in Claude chat, Cowork and Claude Code.
 
@@ -22,7 +22,7 @@ Use a tagged release rather than a moving branch, and check that `.mcp.json` poi
 
 ## Sign in
 
-The connector uses OAuth on the hosted Majir server. Finding products and store deals works without an account. Your own saved offers need a Majir account with a connected inbox. Connect from the plugin's Connectors tab.
+The connector uses OAuth on the hosted Majir server. Finding products and store deals works without an account. Your own saved offers need a Majir account with a connected inbox. Connect your Majir account in your AI app's settings when you want inbox offers.
 
 ## Data
 

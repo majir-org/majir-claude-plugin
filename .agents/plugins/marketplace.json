@@ -1,0 +1,18 @@
+{
+  "name": "majir-marketplace",
+  "owner": {
+    "name": "Majir Inc.",
+    "url": "https://majirshop.com"
+  },
+  "plugins": [
+    {
+      "name": "majir",
+      "displayName": "Majir",
+      "version": "1.2.0",
+      "description": "Compare live store prices, coupons, promo codes, and cashback with optional inbox offer stacking. Majir never buys anything.",
+      "source": "./plugin",
+      "license": "MIT",
+      "homepage": "https://developers.majir.shop/mcp"
+    }
+  ]
+}
