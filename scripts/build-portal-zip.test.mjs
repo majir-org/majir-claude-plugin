@@ -48,12 +48,12 @@ describe("scanTextForDisallowedTerms", () => {
   });
 
   it("matches env-supplied terms case-insensitively on word boundaries without substring false positives", () => {
-    assert.deepEqual(scanTextForDisallowedTerms("ceramic and parallel pricing", []), {
+    assert.deepEqual(scanTextForDisallowedTerms("terracotta and comparable pricing", []), {
       matched: false,
       reason: null,
     });
     assert.deepEqual(
-      scanTextForDisallowedTerms("ceramic and parallel pricing", ["era", "ral", "ram", "all"]),
+      scanTextForDisallowedTerms("terracotta and comparable pricing", ["era", "ral", "ram", "all"]),
       { matched: false, reason: null },
     );
 
