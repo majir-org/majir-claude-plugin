@@ -51,6 +51,28 @@ Links may earn Majir a commission. Our picks never depend on it. This disclosure
 
 Connector documentation: https://developers.majir.shop/mcp. Security reports: see the [security policy](https://github.com/majir-org/majir-claude-plugin/blob/main/SECURITY.md).
 
+## Agent and developer feedback
+
+AI hosts and integrations can send machine-readable, real-time feedback to `POST https://mcp.majir.shop/feedback`. For plugin skill bugs or integration defects, open the [agent and developer feedback form](https://github.com/majir-org/majir-claude-plugin/issues/new?template=agent-feedback.yml) on GitHub.
+
+### Endpoint and payload
+
+- Endpoint: `POST https://mcp.majir.shop/feedback`
+- Content type: `Content-Type: application/json`
+- Max payload size: 1 KB
+- Fields: `{ client, category, summary, tool?, merchant?, offer_id?, expected? }`
+  - `client` (required): host or client name, such as `ChatGPT`, `Claude`, `Grok`, `Codex`, `Claude Code`, or a custom MCP client.
+  - `category` (required): one of `missing_merchant`, `wrong_product`, `bad_coupon`, `auth_friction`, `schema_confusion`, `feature_request`, `other`.
+  - `summary` (required): short description of what happened.
+  - `tool` (optional): MCP tool or skill name involved.
+  - `merchant` (optional): store or brand name involved.
+  - `offer_id` (optional): public catalog offer ID involved.
+  - `expected` (optional): what you expected to happen instead.
+
+### Privacy rules
+
+**Never send personal emails, phone numbers, account tokens, order details, or private chat transcripts.** Keep feedback limited to public store, product, tool, or schema facts. Report security issues through the [security policy](https://github.com/majir-org/majir-claude-plugin/blob/main/SECURITY.md) rather than public issues.
+
 ## Skill scan validation
 
 PRs scan skills with local analyzers. Findings are advisory, but incomplete

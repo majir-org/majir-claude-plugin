@@ -1,0 +1,88 @@
+name: Agent and developer feedback
+description: Report a skill bug, MCP integration issue, missing store, bad coupon, or feature request.
+title: "[Feedback]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for plugin skill bugs, MCP schema issues, missing stores, bad coupons, or feature requests.
+
+        For automated reports from an agent or integration, send JSON (1 KB max) to `POST https://mcp.majir.shop/feedback`. See [plugin/README.md](https://github.com/majir-org/majir-claude-plugin/blob/main/plugin/README.md#agent-and-developer-feedback) for the payload schema.
+
+        Do not open a public issue for security vulnerabilities. Report security issues through [SECURITY.md](https://github.com/majir-org/majir-claude-plugin/blob/main/SECURITY.md).
+
+  - type: dropdown
+    id: host
+    attributes:
+      label: Host or agent name
+      description: Select the client or host you were using. If you choose Custom MCP client, name it in What happened below.
+      options:
+        - ChatGPT
+        - Claude
+        - Grok
+        - Codex
+        - Claude Code
+        - Custom MCP client
+    validations:
+      required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      description: Choose the category that best fits this report.
+      options:
+        - missing_merchant
+        - wrong_product
+        - bad_coupon
+        - auth_friction
+        - schema_confusion
+        - feature_request
+        - other
+    validations:
+      required: true
+
+  - type: input
+    id: tool
+    attributes:
+      label: Tool name (optional)
+      description: Name the MCP tool or skill involved, if any.
+      placeholder: "For example: search_offers, recommend_purchase, or majir-shopping"
+    validations:
+      required: false
+
+  - type: input
+    id: merchant
+    attributes:
+      label: Store or brand name (optional)
+      description: Name the store or brand involved, if any.
+      placeholder: "For example: REI or Best Buy"
+    validations:
+      required: false
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: Describe what went wrong or what you want changed. Include only public store, product, tool, or schema details.
+      placeholder: Describe what the tool or skill returned.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected
+      description: Describe what you expected to happen instead.
+      placeholder: Describe the result or behavior you expected instead.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy_confirmation
+    attributes:
+      label: Privacy confirmation
+      description: This repository is public and anyone can read submitted issues.
+      options:
+        - label: I confirm that no personal inbox data, email addresses, phone numbers, order receipts, tokens, or private chat logs are included.
+          required: true
