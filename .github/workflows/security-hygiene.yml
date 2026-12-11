@@ -48,6 +48,7 @@ jobs:
           import subprocess
           import sys
           from pathlib import Path
+          from urllib.parse import urlparse
 
           stage_lines = subprocess.check_output(["git", "ls-files", "--stage", "-z"]).decode("utf-8", "replace").split("\x00")
           entries = []
@@ -67,6 +68,7 @@ jobs:
               ".github/CODEOWNERS",
               ".github/workflows/actions.lock",
               "scripts/build-portal-zip.mjs",
+              "scripts/build-portal-zip.test.mjs",
           }
           allowed_exts = {".md", ".json", ".yml", ".yaml", ".png"}
           plugin_script_dir_re = re.compile(r"(^|/)scripts/")
@@ -128,14 +130,22 @@ jobs:
                       sys.exit(1)
 
           mcp = json.loads(Path("plugin/.mcp.json").read_text(encoding="utf-8"))
-          majir_server = mcp.get("mcpServers", {}).get("majir", {})
-          if majir_server.get("url") != "https://mcp.majir.shop/mcp":
+          majir_server = mcp.get("mcpServers", {}).get("majir")
+          if not isinstance(majir_server, dict) or majir_server.get("url") != "https://mcp.majir.shop/mcp":
               print("::error::plugin/.mcp.json must point to https://mcp.majir.shop/mcp", file=sys.stderr)
               sys.exit(1)
-          auth = majir_server.get("extensions", {}).get("com.openai", {}).get("auth", {})
-          if auth.get("type") != "mixed":
-              print("::error::plugin/.mcp.json must declare mixed auth", file=sys.stderr)
+          extensions = majir_server.get("extensions")
+          openai_ext = extensions.get("com.openai") if isinstance(extensions, dict) else None
+          auth = openai_ext.get("auth") if isinstance(openai_ext, dict) else None
+          if not isinstance(auth, dict) or auth.get("type") != "mixed":
+              print("::error::plugin/.mcp.json mcpServers.majir must declare mixed auth", file=sys.stderr)
               sys.exit(1)
+          for field in ("authorizationUrl", "tokenUrl"):
+              raw_url = auth.get(field)
+              parsed = urlparse(raw_url) if isinstance(raw_url, str) else None
+              if not parsed or parsed.scheme != "https" or not parsed.netloc:
+                  print(f"::error::plugin/.mcp.json mixed auth {field} must be a valid HTTPS URL", file=sys.stderr)
+                  sys.exit(1)
 
           print(f"Compliance check passed: {len(entries)} tracked files ({plugin_count} in plugin/), version {plugin_ver}, zero plugin scripts.")
           PY

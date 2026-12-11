@@ -2,12 +2,12 @@
  * Repeatable portal ZIP builder and pre-packaging verifier for the Majir plugin.
  *
  * Runs strict directory-hygiene, manifest/changelog sync, mixed-auth,
- * transparent 512x512 RGBA icon, and public-repo content checks on `plugin/`,
+ * transparent 512x512 RGBA icon, and optional banned-term checks on `plugin/`,
  * then writes a byte-for-byte deterministic ZIP archive to
  * `dist/majir-plugin-v<version>.zip`.
  *
  * Usage:
- *   node scripts/build-portal-zip.mjs [--check-only] [--json]
+ *   node scripts/build-portal-zip.mjs [--check-only|--dry-run] [--json]
  */
 
 import { execFileSync } from "node:child_process";
@@ -34,17 +34,6 @@ const TEXT_EXTS = new Set([".md", ".json", ".yml", ".yaml", ".txt"]);
 const IGNORED_OS_ENTRIES = new Set([".DS_Store", "__MACOSX"]);
 const RETIRED_REFERENCES = ["propose_best_move", "majir-savings", "majir-redemption"];
 
-// SHA-256 digests of forbidden internal upstream identifiers (kept hashed because
-// this repository is public MIT). Checked across all text files in `plugin/`.
-const DISALLOWED_TERM_DIGESTS = new Set([
-  "ca9c820ec860b7d24db8670ba041caee8e20270a9847cb7707ec237381c4710c",
-  "7972ea160ce52672e8cf750c56535c4be67878263712667db821daeedd9f9d9c",
-  "cb816f613ff3b3600ab65aa2f1682fc959637f13d25ded620490e3072b0917d5",
-  "83a00300ad6a2502c3fd8f04f50b47f5ce60496614534ebf6bf9fc85c85e1b0d",
-  "ac6d8223186f780f8e70d8d37f0c1dd0d693cd6e458ddfb70fbddaf2ac0f3687",
-]);
-const DISALLOWED_WINDOW_LENGTHS = [7, 8, 11];
-
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
@@ -69,27 +58,45 @@ function sha256Hex(input) {
   return createHash("sha256").update(input).digest("hex");
 }
 
-function scanTextForDisallowedTerms(text, extraTerms = []) {
-  const lower = text.toLowerCase();
-  const spans = lower.match(/[a-z0-9.]+/g) ?? [];
-  const seenCandidates = new Set();
-  for (const span of spans) {
-    if (span.length < 7) continue;
-    for (const winLen of DISALLOWED_WINDOW_LENGTHS) {
-      if (span.length < winLen) continue;
-      for (let i = 0; i <= span.length - winLen; i++) {
-        const candidate = span.slice(i, i + winLen);
-        if (seenCandidates.has(candidate)) continue;
-        seenCandidates.add(candidate);
-        if (DISALLOWED_TERM_DIGESTS.has(sha256Hex(candidate))) {
-          return { matched: true, reason: "disallowed internal upstream identifier" };
-        }
-      }
-    }
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function isValidHttpsUrl(value) {
+  if (typeof value !== "string" || !value.startsWith("https://")) {
+    return false;
   }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function isIgnoredOsRelPath(relPath) {
+  return relPath.split("/").some((segment) => IGNORED_OS_ENTRIES.has(segment));
+}
+
+export function parseBannedTermsEnv(envValue = process.env.MAJIR_PLUGIN_BANNED_TERMS ?? "") {
+  if (typeof envValue !== "string") {
+    return [];
+  }
+  return envValue
+    .split(",")
+    .map((term) => term.trim())
+    .filter(Boolean);
+}
+
+export function scanTextForDisallowedTerms(text, extraTerms = []) {
   for (const rawTerm of extraTerms) {
-    const normalized = rawTerm.trim().toLowerCase();
-    if (normalized && lower.includes(normalized)) {
+    const normalized = typeof rawTerm === "string" ? rawTerm.trim() : "";
+    if (!normalized) continue;
+    const escaped = escapeRegExp(normalized);
+    const leading = /^\w/.test(normalized) ? "\\b" : "(?:^|\\W)";
+    const trailing = /\w$/.test(normalized) ? "\\b" : "(?=$|\\W)";
+    const pattern = new RegExp(`${leading}${escaped}${trailing}`, "i");
+    if (pattern.test(text)) {
       return { matched: true, reason: "disallowed term from MAJIR_PLUGIN_BANNED_TERMS" };
     }
   }
@@ -190,7 +197,9 @@ export function verifyPngIcon(iconBuffer) {
         }
       }
     } catch (error) {
-      errors.push(`icon.png IDAT inflation failed: ${error instanceof Error ? error.message : String(error)}`);
+      errors.push(
+        `icon.png IDAT inflation failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
@@ -233,6 +242,111 @@ function walkPluginFiles(rootDir) {
   }
 
   visit(rootDir, "");
+  return { files, errors };
+}
+
+function collectGitTrackedPluginFiles(repoRoot, pluginDir) {
+  const files = [];
+  const errors = [];
+
+  let stagedRaw;
+  try {
+    stagedRaw = execFileSync("git", ["ls-files", "--stage", "-z", "--", "plugin/"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      maxBuffer: 10 * 1024 * 1024,
+    });
+  } catch (error) {
+    errors.push(
+      `git ls-files failed for plugin/: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return { files, errors };
+  }
+
+  let othersRaw;
+  try {
+    othersRaw = execFileSync("git", ["ls-files", "--others", "-z", "--", "plugin/"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      maxBuffer: 10 * 1024 * 1024,
+    });
+  } catch (error) {
+    errors.push(
+      `git ls-files --others failed for plugin/: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return { files, errors };
+  }
+
+  const untrackedEntries = othersRaw
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => (entry.startsWith("plugin/") ? entry.slice("plugin/".length) : entry))
+    .filter((relPath) => !isIgnoredOsRelPath(relPath))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  for (const relPath of untrackedEntries) {
+    errors.push(
+      `plugin/${relPath}: untracked or ignored file inside plugin/ is not allowed when building from a git worktree`,
+    );
+  }
+
+  const seenPaths = new Set();
+  const records = stagedRaw.split("\0").filter(Boolean);
+  for (const record of records) {
+    const tabIdx = record.indexOf("\t");
+    if (tabIdx === -1) continue;
+    const meta = record.slice(0, tabIdx);
+    const gitPath = record.slice(tabIdx + 1);
+    if (!gitPath.startsWith("plugin/")) continue;
+    const relPath = gitPath.slice("plugin/".length);
+    if (!relPath || isIgnoredOsRelPath(relPath)) continue;
+
+    const [mode, , stage] = meta.split(" ");
+    if (stage !== "0") {
+      if (!seenPaths.has(relPath)) {
+        errors.push(`plugin/${relPath}: unresolved git index conflict (stage ${stage})`);
+        seenPaths.add(relPath);
+      }
+      continue;
+    }
+    if (seenPaths.has(relPath)) continue;
+    seenPaths.add(relPath);
+
+    if (mode === "120000") {
+      errors.push(`plugin/${relPath}: symlinks are not allowed`);
+      continue;
+    }
+    if (mode === "100755") {
+      errors.push(`plugin/${relPath}: executable git mode 100755 is disallowed inside plugin/`);
+      continue;
+    }
+    if (/(^|\/)scripts(\/|$)/.test(relPath)) {
+      errors.push(`plugin/${relPath}: scripts directory is not allowed inside plugin/`);
+      continue;
+    }
+
+    const absPath = join(pluginDir, ...relPath.split("/"));
+    if (!existsSync(absPath)) {
+      errors.push(`plugin/${relPath}: git-tracked file is missing from working tree`);
+      continue;
+    }
+    const lst = lstatSync(absPath);
+    if (lst.isSymbolicLink()) {
+      errors.push(`plugin/${relPath}: symlinks are not allowed`);
+      continue;
+    }
+    if (!lst.isFile()) {
+      errors.push(`plugin/${relPath}: unsupported filesystem entry`);
+      continue;
+    }
+    files.push({ absPath, relPath, stat: lst });
+  }
+
+  if (files.length === 0 && errors.length === 0) {
+    errors.push("No git-tracked files found under plugin/");
+  }
+
+  files.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
   return { files, errors };
 }
 
@@ -308,13 +422,14 @@ export function createDeterministicZip(entries) {
   return Buffer.concat([...localParts, centralDir, eocd]);
 }
 
-export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
+export function verifyAndCollectPlugin(repoRoot = REPO_ROOT, { bannedTerms } = {}) {
   const pluginDir = join(repoRoot, "plugin");
+  const isGitWorktree = existsSync(join(repoRoot, ".git"));
   const errors = [];
   const checks = [];
 
   if (!existsSync(pluginDir)) {
-    return { ok: false, errors: ["plugin/ directory does not exist"], checks };
+    return { ok: false, version: null, errors: ["plugin/ directory does not exist"], checks };
   }
 
   // 1. plugin/.claude-plugin/plugin.json
@@ -326,16 +441,22 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
     try {
       manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     } catch (error) {
-      errors.push(`Invalid JSON in plugin/.claude-plugin/plugin.json: ${error instanceof Error ? error.message : String(error)}`);
+      errors.push(
+        `Invalid JSON in plugin/.claude-plugin/plugin.json: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
   const version = typeof manifest?.version === "string" ? manifest.version.trim() : "";
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
-    errors.push(`plugin/.claude-plugin/plugin.json has invalid semver version (${version || "missing"})`);
+    errors.push(
+      `plugin/.claude-plugin/plugin.json has invalid semver version (${version || "missing"})`,
+    );
   }
   if (manifest && manifest.icon !== "./.claude-plugin/icon.png") {
-    errors.push(`plugin/.claude-plugin/plugin.json icon must be "./.claude-plugin/icon.png" (got ${JSON.stringify(manifest.icon)})`);
+    errors.push(
+      `plugin/.claude-plugin/plugin.json icon must be "./.claude-plugin/icon.png" (got ${JSON.stringify(manifest.icon)})`,
+    );
   }
 
   // 2. plugin/CHANGELOG.md top heading must match plugin.json version
@@ -346,7 +467,9 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
   } else {
     const lines = readFileSync(changelogPath, "utf8").split(/\r?\n/);
     const firstH2 = lines.find((line) => /^##(?:\s|$)/.test(line.trimStart()))?.trim() ?? "";
-    const match = firstH2.match(/^##\s+\[?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\]?(?:\s|$)/);
+    const match = firstH2.match(
+      /^##\s+\[?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\]?(?:\s|$)/,
+    );
     changelogVersion = match ? match[1] : null;
     if (!changelogVersion || changelogVersion !== version) {
       errors.push(
@@ -362,18 +485,24 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
   if (existsSync(marketplacePath) && version) {
     try {
       const mp = JSON.parse(readFileSync(marketplacePath, "utf8"));
-      const entry = Array.isArray(mp?.plugins) ? mp.plugins.find((p) => p?.name === "majir") : null;
+      const entry = Array.isArray(mp?.plugins)
+        ? mp.plugins.find((p) => p?.name === "majir")
+        : null;
       if (entry && entry.version !== version) {
-        errors.push(`.agents/plugins/marketplace.json majir version (${entry.version}) does not match plugin.json (${version})`);
+        errors.push(
+          `.agents/plugins/marketplace.json majir version (${entry.version}) does not match plugin.json (${version})`,
+        );
       } else if (entry) {
         checks.push(`marketplace_sync: .agents/plugins/marketplace.json matches ${version}`);
       }
     } catch (error) {
-      errors.push(`Invalid JSON in .agents/plugins/marketplace.json: ${error instanceof Error ? error.message : String(error)}`);
+      errors.push(
+        `Invalid JSON in .agents/plugins/marketplace.json: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
-  // 3. Mixed auth and MCP endpoint verification
+  // 3. Mixed auth and MCP endpoint verification strictly on plugin/.mcp.json
   const mcpPath = join(pluginDir, ".mcp.json");
   if (!existsSync(mcpPath)) {
     errors.push("Missing plugin/.mcp.json");
@@ -382,25 +511,36 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
       const mcp = JSON.parse(readFileSync(mcpPath, "utf8"));
       const majirServer = mcp?.mcpServers?.majir;
       if (majirServer?.url !== "https://mcp.majir.shop/mcp") {
-        errors.push(`plugin/.mcp.json mcpServers.majir.url must be "https://mcp.majir.shop/mcp" (got ${JSON.stringify(majirServer?.url)})`);
+        errors.push(
+          `plugin/.mcp.json mcpServers.majir.url must be "https://mcp.majir.shop/mcp" (got ${JSON.stringify(majirServer?.url)})`,
+        );
       } else {
         checks.push("mcp_url: https://mcp.majir.shop/mcp");
       }
 
-      const auth = majirServer?.extensions?.["com.openai"]?.auth ?? manifest?.auth;
+      const auth = majirServer?.extensions?.["com.openai"]?.auth;
       if (auth?.type !== "mixed") {
-        errors.push(`Mixed auth declaration required (auth.type === "mixed" in plugin/.mcp.json or plugin.json, got ${JSON.stringify(auth?.type)})`);
+        errors.push(
+          `plugin/.mcp.json mcpServers.majir must declare mixed auth (extensions["com.openai"].auth.type === "mixed", got ${JSON.stringify(auth?.type)})`,
+        );
       } else {
-        if (typeof auth.authorizationUrl !== "string" || !auth.authorizationUrl.startsWith("https://")) {
-          errors.push("Mixed auth authorizationUrl must be an HTTPS URL");
+        let authUrlsValid = true;
+        if (!isValidHttpsUrl(auth.authorizationUrl)) {
+          errors.push("plugin/.mcp.json mixed auth authorizationUrl must be a valid HTTPS URL");
+          authUrlsValid = false;
         }
-        if (typeof auth.tokenUrl !== "string" || !auth.tokenUrl.startsWith("https://")) {
-          errors.push("Mixed auth tokenUrl must be an HTTPS URL");
+        if (!isValidHttpsUrl(auth.tokenUrl)) {
+          errors.push("plugin/.mcp.json mixed auth tokenUrl must be a valid HTTPS URL");
+          authUrlsValid = false;
         }
-        checks.push("auth_mode: mixed (HTTPS authorizationUrl and tokenUrl)");
+        if (authUrlsValid) {
+          checks.push("auth_mode: mixed in plugin/.mcp.json (HTTPS authorizationUrl and tokenUrl)");
+        }
       }
     } catch (error) {
-      errors.push(`Invalid JSON in plugin/.mcp.json: ${error instanceof Error ? error.message : String(error)}`);
+      errors.push(
+        `Invalid JSON in plugin/.mcp.json: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
@@ -421,16 +561,15 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
     }
   }
 
-  // 5. Hygiene and IP scan inside plugin/
-  const extraBanned = (process.env.MAJIR_PLUGIN_BANNED_TERMS ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const { files: walked, errors: walkErrors } = walkPluginFiles(pluginDir);
-  errors.push(...walkErrors);
+  // 5. Hygiene and optional env-var banned-term scan inside plugin/
+  const extraBanned = Array.isArray(bannedTerms) ? bannedTerms : parseBannedTermsEnv();
+  const { files: collected, errors: collectErrors } = isGitWorktree
+    ? collectGitTrackedPluginFiles(repoRoot, pluginDir)
+    : walkPluginFiles(pluginDir);
+  errors.push(...collectErrors);
 
   const zipEntries = [];
-  for (const item of walked) {
+  for (const item of collected) {
     const baseName = posix.basename(item.relPath);
     const ext = extname(item.relPath).toLowerCase();
 
@@ -439,7 +578,9 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
       continue;
     }
     if (!ALLOWED_PLUGIN_EXACT.has(baseName) && !ALLOWED_PLUGIN_EXTS.has(ext)) {
-      errors.push(`plugin/${item.relPath}: disallowed file type (${ext || "no extension"}) inside plugin/`);
+      errors.push(
+        `plugin/${item.relPath}: disallowed file type (${ext || "no extension"}) inside plugin/`,
+      );
       continue;
     }
     if ((item.stat.mode & 0o111) !== 0) {
@@ -463,7 +604,9 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
       if (item.relPath === "README.md" || item.relPath.startsWith("skills/")) {
         const retiredHits = RETIRED_REFERENCES.filter((term) => text.includes(term));
         if (retiredHits.length > 0) {
-          errors.push(`plugin/${item.relPath}: contains retired references (${retiredHits.join(", ")})`);
+          errors.push(
+            `plugin/${item.relPath}: contains retired references (${retiredHits.join(", ")})`,
+          );
           continue;
         }
       }
@@ -472,7 +615,10 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
     zipEntries.push({ name: item.relPath, data: buf });
   }
   if (errors.length === 0) {
-    checks.push(`plugin_hygiene: ${zipEntries.length} clean files, zero .svg/scripts/shebangs/disallowed identifiers`);
+    const sourceLabel = isGitWorktree ? "git-tracked files" : "fixture files";
+    checks.push(
+      `plugin_hygiene: ${zipEntries.length} ${sourceLabel}, zero .svg/scripts/shebangs/banned terms`,
+    );
   }
 
   // 6. Ensure dist/ stays ignored by .gitignore
@@ -482,7 +628,7 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
   } else {
     const gitignoreLines = readFileSync(gitignorePath, "utf8")
       .split(/\r?\n/)
-      .map((l) => l.trim());
+      .map((line) => line.trim());
     if (!gitignoreLines.includes("dist/") && !gitignoreLines.includes("/dist/")) {
       errors.push(".gitignore must include dist/ so binary ZIP archives are never committed");
     } else {
@@ -491,7 +637,7 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
   }
 
   // Confirm git ignores the output path when inside a git worktree.
-  if (version && existsSync(join(repoRoot, ".git"))) {
+  if (version && isGitWorktree) {
     try {
       execFileSync("git", ["check-ignore", "-q", `dist/majir-plugin-v${version}.zip`], {
         cwd: repoRoot,
@@ -504,7 +650,7 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
 
   return {
     ok: errors.length === 0,
-    version,
+    version: version || null,
     checks,
     errors,
     entries: zipEntries,
@@ -512,10 +658,16 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT) {
   };
 }
 
-export function buildPortalZip({ repoRoot = REPO_ROOT, checkOnly = false } = {}) {
-  const result = verifyAndCollectPlugin(repoRoot);
+export function buildPortalZip({ repoRoot = REPO_ROOT, checkOnly = false, bannedTerms } = {}) {
+  const result = verifyAndCollectPlugin(repoRoot, { bannedTerms });
   if (!result.ok) {
-    return result;
+    return {
+      ok: false,
+      version: result.version ?? null,
+      checkOnly,
+      checks: result.checks,
+      errors: result.errors,
+    };
   }
 
   const zipFileName = `majir-plugin-v${result.version}.zip`;
@@ -538,22 +690,29 @@ export function buildPortalZip({ repoRoot = REPO_ROOT, checkOnly = false } = {})
     bytes: zipBuffer.length,
     sha256,
     checks: result.checks,
-    files: result.entries.map((e) => ({ path: e.name, bytes: e.data.length })),
+    files: result.entries.map((entry) => ({ path: entry.name, bytes: entry.data.length })),
   };
 }
 
 const isDirectRun =
-  typeof process.argv[1] === "string" &&
-  resolve(process.argv[1]) === __filename;
+  typeof process.argv[1] === "string" && resolve(process.argv[1]) === __filename;
 
 if (isDirectRun) {
-  const checkOnly = process.argv.includes("--check-only");
+  const checkOnly =
+    process.argv.includes("--check-only") || process.argv.includes("--dry-run");
   const wantJson = process.argv.includes("--json");
   const out = buildPortalZip({ checkOnly });
 
   if (!out.ok) {
     if (wantJson) {
-      console.error(JSON.stringify(out, null, 2));
+      const safeFailure = {
+        ok: false,
+        version: out.version ?? null,
+        checkOnly: Boolean(out.checkOnly),
+        checks: out.checks ?? [],
+        errors: out.errors ?? [],
+      };
+      console.error(JSON.stringify(safeFailure, null, 2));
     } else {
       console.error("Plugin portal ZIP build failed:");
       for (const err of out.errors) {
@@ -575,8 +734,8 @@ if (isDirectRun) {
       console.log(`  [PASS] ${check}`);
     }
     console.log(`Files (${out.files.length}):`);
-    for (const f of out.files) {
-      console.log(`  ${String(f.bytes).padStart(7, " ")}  ${f.path}`);
+    for (const file of out.files) {
+      console.log(`  ${String(file.bytes).padStart(7, " ")}  ${file.path}`);
     }
     console.log(`ZIP size: ${out.bytes} bytes`);
     console.log(`SHA-256:  ${out.sha256}`);

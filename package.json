@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build:zip": "node scripts/build-portal-zip.mjs",
-    "check:plugin": "node scripts/build-portal-zip.mjs --check-only"
+    "check:plugin": "node scripts/build-portal-zip.mjs --check-only",
+    "test": "node --test scripts/build-portal-zip.test.mjs"
   }
 }
