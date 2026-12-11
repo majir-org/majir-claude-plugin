@@ -2,7 +2,20 @@
   "mcpServers": {
     "majir": {
       "type": "http",
-      "url": "https://mcp.majir.shop/mcp"
+      "url": "https://mcp.majir.shop/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "mixed",
+            "authorizationUrl": "https://mcp.majir.shop/authorize",
+            "tokenUrl": "https://mcp.majir.shop/token",
+            "scopes": ["mcp:tools", "openid", "email"],
+            "client": {
+              "mode": "cimd"
+            }
+          }
+        }
+      }
     }
   }
 }

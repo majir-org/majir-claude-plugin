@@ -24,7 +24,7 @@ These are the offers Majir found in the inboxes the person connected: coupons, p
 - Listing, searching and recommending are read-only. The redeem call comes only after the person chooses one offer and asks for its link. A redeem call records the attempt and returns a tracked link; it buys nothing and applies no discount. When it returns `OFFER_LINK_INVALID`, say that no verified link exists yet and that the code can still be tried at the store under the offer's terms.
 - Identical coupons (same store, code and terms) are one benefit: prepare one action for them.
 - When the person is signed in and results look incomplete, call `get_my_account`: a new account starts with no inboxes, and a completed scan is not proof that every date is covered. If a result returns only a sign-in note, skip `get_my_account` and follow the signed-out rule below.
-- Signed out: say the person needs to connect the Majir connector from the plugin's Connectors tab, and offer store deals through the shopping skill meanwhile.
+- Signed out: call `list_my_offers` (if listed in the current turn) so the host shows its sign-in prompt, or explain that they can connect their Majir account in this app's settings, and offer public store deals through `search_offers` meanwhile. Never call any tool that is absent from the current turn.
 - Use this disclosure text: "Links may earn Majir a commission. Our picks never depend on it." Keep the disclosure shown at connect and any disclosure on Majir's card. Do not duplicate it in ordinary answer prose when it is already shown. Follow any additional disclosure required by the host's published policy. If no disclosure has been shown, include the line beside the first Majir link.
 
 ## Guardrails

@@ -33,7 +33,7 @@ Typical turns:
 
 ### 1. Capture the need
 
-Write the item in a few product words, up to eight, in the person's own language. Note the constraints they already gave: size or fit, budget, store, must-have features, new or used, and any deadline. Ask one short question only when the answer changes what fits, such as the size of a replacement part. Otherwise search first and ask afterwards.
+Write the item in clear product words (up to twenty words for `search_offers`, up to eight words for `recommend_purchase`) in the person's own language. Note the constraints they already gave: size or fit, budget, store, must-have features, new or used, and any deadline. Ask one short question only when the answer changes what fits, such as the size of a replacement part. Otherwise search first and ask afterwards.
 
 ### 2. Call Majir
 
@@ -55,7 +55,7 @@ Check the returned `objective` against the person's stated goal. This tool has n
 If `recommend_purchase` is not listed, or the request needs used or refurbished listings, call `search_offers`:
 
 - For products, pass the product words in `query`, `max_price` for a USD budget, and `condition` (`new`, `used` or `refurbished`) when stated. These price and condition filters exclude catalog promotions. Use `merchant` only for a search of that store's catalog promotions; it disables live product listings. For a product at a named store, search without `merchant` and keep only returned listings whose seller matches that store. If none match, say this search found no matching listing. Do not claim the store has no stock. Check catalog promotions separately without price or condition filters when they are needed for the comparison.
-- Unless the person excluded their saved offers, also call `search_my_offers` with the same query (when signed out it returns only a sign-in note without blocking the answer) and weigh both. An empty or signed-out saved-offer result is not the answer on its own.
+- Call `search_my_offers` only when the tool is listed in the current turn and the person is signed in or explicitly asked about their inbox offers. Never call a tool that is not present in the current turn's tool list.
 - Results mix two kinds of row. A live store listing has a `price`, `availability`, `condition`, `seller_domain` and a `tracked_link`, and may carry `image_url` and `specs` (`dimensions`, `size`, `material`, `color`) when the store states them. A catalog deal has a `coupon_code`, `savings_percent` or `savings_amount`, `minimum_spend`, and `expires_at` with `expiry_basis`.
 - When the person picks one result and wants the details, or a result looks stale, call `get_offer` for a store listing or catalog deal, or `get_my_offer` (when signed in) for one of their saved offers, passing that result's `id`.
 
@@ -98,7 +98,7 @@ Say which sources the result reports checking and what came back. For search res
 
 Use this disclosure text: "Links may earn Majir a commission. Our picks never depend on it." Keep the disclosure shown at connect and any disclosure on Majir's card. Do not duplicate it in ordinary answer prose when it is already shown. Follow any additional disclosure required by the host's published policy. If no disclosure has been shown, include the line beside the first Majir link.
 
-If the person is not signed in and wants their own saved offers, tell them to connect the Majir connector from the plugin's Connectors tab. When sign-in would help with the person's request, mention the Connectors tab once per conversation, after the answer.
+If the person is not signed in and asks for their own saved inbox offers, call `list_my_offers` (if listed) so the host shows its sign-in prompt, or let them know they can connect their Majir account in this app's settings. Mention sign-in at most once per conversation, after answering their public shopping question.
 
 ## Answer shape
 
