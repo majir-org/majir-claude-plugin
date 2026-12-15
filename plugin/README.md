@@ -1,59 +1,34 @@
-# Majir Claude Plugin
+# Majir
 
-Compare live store prices, coupons, promo codes, and cashback. Majir helps choose a best pick and up to two alternatives from available store listings, coupons and cashback. Sign-in adds saved inbox offers. Majir never buys anything.
+What should you buy, where should you buy it, and how should you pay to get the best deal? Majir compares current listings from stores it covers with available coupons, promo codes, cashback, and saved inbox credits or gift cards so your assistant can weigh them alongside the payment cards or perks you share in conversation.
 
-The plugin bundles two skills and a reference to the hosted Majir MCP server at `https://mcp.majir.shop/mcp`. It works in Claude chat, Cowork and Claude Code.
+## Three skills
 
-## What it does
+- **get-started** shows you how to try a public price or deal search without a Majir account.
+- **majir-shopping** compares products against your budget, size and other requirements. When enough products qualify, you get one best pick and up to two alternatives, with a clear reason to choose each and how any returned coupon, store credit or cashback applies.
+- **majir-saved-offers** finds coupons, credits, gift cards and rewards in your connected inboxes. It can show what expires soon or help you use an offer you choose.
 
-For shopping requests, Claude can use Majir to suggest one best pick and two alternatives when enough suitable options are available. It explains the choice and shows returned prices, codes and shopping links when available. Some results have no checked product price or usable link. Claude checks fit against stated measurements and explains what is unknown. It can keep the shopping items you have discussed in view as the conversation continues.
+Public shopping does not require a connected inbox. Your saved offers require a signed-in Majir account and an inbox you have connected.
 
-- `majir-shopping`: loads when you want to buy, replace, reorder or gift something, ask where to get an item or whether a price is good, need a part that must fit, set a budget, or ask what deals a store has today.
-- `majir-saved-offers`: loads when you ask what coupons, credits or rewards you already have, what expires soon, or want the link or code for one saved offer. Needs sign-in.
+## Try asking
 
-Majir checks its own catalog of coupons, promo codes and cashback, live store prices from the stores it covers, and, when you are signed in, the offers it found in your connected inbox. It does not search the whole web. Delivery times are not checked. Claude shows a product photo and stated specs only when Majir returns them.
+- What can I look up without signing in?
+- Which wireless earbuds under $150 would you pick, and why?
+- I have a 2% cashback card and a store credit in my inbox. Where and how should I buy this coffee maker?
+- Which of my saved offers expire this week?
 
-## Install
+## What to expect
 
-- From Anthropic's directory, once the plugin is listed.
-- For testing before that: in claude.ai, go to Customize, Plugins, Add, Upload plugin, and upload a zip of the repository's `plugin` folder. In Claude Code, run `claude --plugin-dir ./majir-claude-plugin/plugin`.
+Majir shows prices, photos, product details, promo terms and store links when available. When you tell your assistant which payment cards or loyalty perks you have, it can weigh those alongside Majir's returned store prices and offers. Majir does not read your bank or card accounts, search the whole web, or check delivery times. If a price, measurement or delivery date is missing, confirm it with the store.
 
-Use a tagged release rather than a moving branch, and check that `.mcp.json` points to `https://mcp.majir.shop/mcp`.
+You decide whether to open a store link and check out. Majir never buys anything, submits payment details or applies a discount for you. The store decides whether a code works and whether offers combine.
 
-## Sign in
+Links may earn Majir a commission. Our picks never depend on it.
 
-The connector uses OAuth on the hosted Majir server. Finding products and store deals works without an account. Your own saved offers need a Majir account with a connected inbox. Connect your Majir account in your AI app's settings when you want inbox offers.
+## Your information
 
-## Data
+Your app sends Majir the product words and filters needed for a search or the identifier of an offer you choose. Shopping queries should not include personal contact details, payment card numbers, account or order numbers, health information or email text.
 
-- What Claude sends to Majir: the product words and filters for a search (item, budget, store, condition, must-have words), and the id of an offer you choose. The skills tell Claude to keep names, addresses, emails, phone numbers, account or order numbers and health details out of queries.
-- What Majir returns: structured offer fields (store, title, price, code, savings, deadline, link, and a photo or stated specs when available). Majir returns offer fields from your inbox, never the email text itself.
-- What the plugin stores: nothing. It is Markdown and JSON. The hosted server's data handling is described in Majir's privacy policy at https://majirshop.com/privacy.
+Majir returns product and offer details, not full emails. Account requests can also return connected inboxes and scan status. The plugin keeps no separate copy of your conversation or offers.
 
-## What Majir never does
-
-- It never buys anything or submits checkout details. Its links open the store.
-- It never applies a discount by itself. A coupon code is entered at the store, and the store decides.
-- It never reads your chat, memory or files. It sees only what Claude sends in a tool call.
-
-Links may earn Majir a commission. Our picks never depend on it. This disclosure appears at connect or beside Majir links, with any additional disclosure required by the host.
-
-## Example prompts
-
-- I need a wire grid for the bottom of my sink. It's 29.5 by 16 inches.
-- Housewarming gift, around $50, something for the kitchen.
-- Does Best Buy have any deals I can use in the store today?
-- Is $89 a good price for this air fryer, or is it cheaper online?
-- What saved offers do I have that expire this week?
-- Get me the link for my Lowe's credit.
-
-## Documentation and support
-
-Connector documentation: https://developers.majir.shop/mcp. Security reports: see the [security policy](https://github.com/majir-org/majir-claude-plugin/blob/main/SECURITY.md).
-
-## Skill scan validation
-
-PRs scan skills with local analyzers. Findings are advisory, but incomplete
-scans fail: every skill must have one result, with no skipped skills, failed
-analyzers, or unscanned content. Files above the pinned scanner's 10 MiB
-per-file limit also fail validation.
+If saved offers are missing, check whether the right inbox is connected and its scan has finished.
