@@ -324,8 +324,11 @@ describe("mandatory Claude directory prose compliance", () => {
   it("blocks every prohibited prose pattern across shipped plugin markdown", () => {
     const cases = [
       ["install heading", "## Install\n\nFollow these steps."],
+      ["indented install heading", "  ## Install\n\nFollow these steps."],
       ["install command", "Run `claude --plugin-dir ./plugin` to load locally."],
+      ["slash plugin install", "Run `/plugin install majir@majir` to load it."],
       ["npm install", "Run `npm install majir` first."],
+      ["npm ci", "Run `npm ci` first."],
       ["curl command", "Fetch deals with curl -s https://example.com."],
       [".mcp.json path", "Check `.mcp.json` before starting."],
       [".claude-plugin path", "Icons live under `.claude-plugin/icon.png`."],
@@ -337,8 +340,10 @@ describe("mandatory Claude directory prose compliance", () => {
       ["Codex word", "Works in Codex marketplaces."],
       ["bare https URL", "Read the policy at https://majirshop.com/privacy."],
       ["bare domain", "Visit claude.ai or mcp.majir.shop/icon.png."],
+      ["bare ccTLD domain", "Check example.uk before buying."],
       ["relative markdown link", "See [details](./README.md) for more."],
       ["markdown image placeholder", "Show ![Photo](image_url) when returned."],
+      ["empty-alt markdown image placeholder", "Show ![](image_url) when returned."],
       ["angle-bracket placeholder", "Click [Buy at <store>] to continue."],
       ["em dash", "Majir compares prices \u2014 never buys anything."],
     ];

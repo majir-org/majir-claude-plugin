@@ -56,13 +56,13 @@ const CLAUDE_MARKDOWN_COMPLIANCE_RULES = [
   {
     id: "install_heading",
     description: "install section heading",
-    pattern: /^#{1,6}\s+install(?:ation|ing)?\b/im,
+    pattern: /^[ \t]*#{1,6}\s+install(?:ation|ing)?\b/im,
   },
   {
     id: "install_command",
     description: "install or shell command",
     pattern:
-      /\b(?:claude\s+(?:--[a-z0-9-]+|install\b|plugin\s+(?:install|add|remove|uninstall|update|enable|disable|list|marketplace)\b|mcp\s+(?:add|remove|list|get|serve)\b)|(?:npm|pnpm|yarn|bun|pip3?|uv|brew|apt(?:-get)?|cargo|docker|git)\s+(?:install|i|add|run|exec|dlx|clone|pull|build)\b|(?:npx|uvx)\s+[a-z0-9@._/-]+|(?:curl|wget|chmod|sudo)\b|(?:node|python3?)\s+(?:-[ec]\b|-m\s+pip\b|\S+\.(?:m?js|cjs|py)\b))|(?:^|[\s`"'(\[])(?:bash|sh|zsh)\s+(?:-[a-z]+|\S+\.sh\b)/im,
+      /\b(?:claude\s+(?:--[a-z0-9-]+|install\b|plugin\s+(?:install|add|remove|uninstall|update|enable|disable|list|marketplace)\b|mcp\s+(?:add|remove|list|get|serve)\b)|(?:npm|pnpm|yarn|bun|pip3?|uv|brew|apt(?:-get)?|cargo|docker|git)\s+(?:install|ci|i|add|run|exec|dlx|clone|pull|build)\b|(?:npx|uvx)\s+[a-z0-9@._/-]+|(?:curl|wget|chmod|sudo)\b|(?:node|python3?)\s+(?:-[ec]\b|-m\s+pip\b|\S+\.(?:m?js|cjs|py)\b))|(?:^|[\s`"'(\[])(?:(?:bash|sh|zsh)\s+(?:-[a-z]+|\S+\.sh\b)|\/(?:plugin\s+(?:install|add|remove|uninstall|update|enable|disable|list|marketplace)\b|mcp\s+(?:add|remove|list|get|serve)\b|install\b))/im,
   },
   {
     id: "forbidden_path_mcp_json",
@@ -108,13 +108,13 @@ const CLAUDE_MARKDOWN_COMPLIANCE_RULES = [
     id: "bare_url",
     description: "bare URL or web address",
     pattern:
-      /https?:\/\/\S+|\bwww\.[a-z0-9-]+\.[a-z]{2,}\b|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|shop|dev|app|co|gov|edu)\b(?:\/[^\s`'"<>)]*)?/i,
+      /https?:\/\/\S+|\bwww\.[a-z0-9-]+\.[a-z]{2,}\b|(?:^|[^\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|org|net|gov|edu|shop|dev|app|info|biz|xyz|[a-z]{2})\b(?:\/[^\s`'"<>)]*)?/i,
   },
   {
     id: "markdown_placeholder",
     description: "Markdown link or relative placeholder",
     pattern:
-      /!?\[[^\]\n]+\]\([^)\n]*\)|\[[^\]\n]*<[^>\n]+>[^\]\n]*\]|(?:^|[\s`"'(\[])\.\.?\/[^\s`'")\]]+/,
+      /!?\[[^\]\n]*\]\([^)\n]*\)|\[[^\]\n]*<[^>\n]+>[^\]\n]*\]|(?:^|[\s`"'(\[])\.\.?\/[^\s`'")\]]+/,
   },
   {
     id: "em_dash",

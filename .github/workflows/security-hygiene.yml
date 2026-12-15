@@ -135,8 +135,8 @@ jobs:
           retired = ("propose_best_move", "majir-savings", "majir-redemption")
           text_ext_re = re.compile(r"\.(md|txt|json|yml|yaml)$", re.IGNORECASE)
           prose_rules = [
-              ("install section heading", re.compile(r"^#{1,6}\s+install(?:ation|ing)?\b", re.IGNORECASE | re.MULTILINE)),
-              ("install or shell command", re.compile(r"\b(?:claude\s+(?:--[a-z0-9-]+|install\b|plugin\s+(?:install|add|remove|uninstall|update|enable|disable|list|marketplace)\b|mcp\s+(?:add|remove|list|get|serve)\b)|(?:npm|pnpm|yarn|bun|pip3?|uv|brew|apt(?:-get)?|cargo|docker|git)\s+(?:install|i|add|run|exec|dlx|clone|pull|build)\b|(?:npx|uvx)\s+[a-z0-9@._/-]+|(?:curl|wget|chmod|sudo)\b|(?:node|python3?)\s+(?:-[ec]\b|-m\s+pip\b|\S+\.(?:m?js|cjs|py)\b))|(?:^|[\s`'\"(\[])(?:bash|sh|zsh)\s+(?:-[a-z]+|\S+\.sh\b)", re.IGNORECASE | re.MULTILINE)),
+              ("install section heading", re.compile(r"^[ \t]*#{1,6}\s+install(?:ation|ing)?\b", re.IGNORECASE | re.MULTILINE)),
+              ("install or shell command", re.compile(r"\b(?:claude\s+(?:--[a-z0-9-]+|install\b|plugin\s+(?:install|add|remove|uninstall|update|enable|disable|list|marketplace)\b|mcp\s+(?:add|remove|list|get|serve)\b)|(?:npm|pnpm|yarn|bun|pip3?|uv|brew|apt(?:-get)?|cargo|docker|git)\s+(?:install|ci|i|add|run|exec|dlx|clone|pull|build)\b|(?:npx|uvx)\s+[a-z0-9@._/-]+|(?:curl|wget|chmod|sudo)\b|(?:node|python3?)\s+(?:-[ec]\b|-m\s+pip\b|\S+\.(?:m?js|cjs|py)\b))|(?:^|[\s`'\"(\[])(?:(?:bash|sh|zsh)\s+(?:-[a-z]+|\S+\.sh\b)|/(?:plugin\s+(?:install|add|remove|uninstall|update|enable|disable|list|marketplace)\b|mcp\s+(?:add|remove|list|get|serve)\b|install\b))", re.IGNORECASE | re.MULTILINE)),
               ("forbidden path .mcp.json", re.compile(r"(?:^|[^\w])\.mcp\.json\b", re.IGNORECASE)),
               ("forbidden path .claude-plugin", re.compile(r"(?:^|[^\w])\.claude-plugin(?:\b|/)", re.IGNORECASE)),
               ("forbidden path .agents", re.compile(r"(?:^|[^\w])\.agents(?:\b|/)", re.IGNORECASE)),
@@ -145,8 +145,8 @@ jobs:
               ('restricted word "settings"', re.compile(r"\bsettings\b", re.IGNORECASE)),
               ('restricted word "OAuth"', re.compile(r"\boauth2?\b", re.IGNORECASE)),
               ('restricted word "Codex"', re.compile(r"\bcodex\b", re.IGNORECASE)),
-              ("bare URL or web address", re.compile(r"https?://\S+|\bwww\.[a-z0-9-]+\.[a-z]{2,}\b|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|shop|dev|app|co|gov|edu)\b(?:/[^\s`'\"<>)]*)?", re.IGNORECASE)),
-              ("Markdown link or relative placeholder", re.compile(r"!?\[[^\]\n]+\]\([^)\n]*\)|\[[^\]\n]*<[^>\n]+>[^\]\n]*\]|(?:^|[\s`'\"(\[])\.\.?/[^\s`'\")\]]+")),
+              ("bare URL or web address", re.compile(r"https?://\S+|\bwww\.[a-z0-9-]+\.[a-z]{2,}\b|(?:^|[^\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|org|net|gov|edu|shop|dev|app|info|biz|xyz|[a-z]{2})\b(?:/[^\s`'\"<>)]*)?", re.IGNORECASE)),
+              ("Markdown link or relative placeholder", re.compile(r"!?\[[^\]\n]*\]\([^)\n]*\)|\[[^\]\n]*<[^>\n]+>[^\]\n]*\]|(?:^|[\s`'\"(\[])\.\.?/[^\s`'\")\]]+")),
               ("em dash (U+2014)", re.compile(r"\u2014")),
           ]
           prose_violations = []
