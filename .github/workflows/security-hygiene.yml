@@ -48,6 +48,7 @@ jobs:
           import subprocess
           import sys
           from pathlib import Path
+          from urllib.parse import urlparse
 
           stage_lines = subprocess.check_output(["git", "ls-files", "--stage", "-z"]).decode("utf-8", "replace").split("\x00")
           entries = []
@@ -58,25 +59,50 @@ jobs:
               mode = meta.split(" ", 1)[0]
               entries.append((mode, rel))
 
-          allowed_exact = {"LICENSE", "plugin/LICENSE", ".gitignore", ".github/CODEOWNERS", ".github/workflows/actions.lock"}
+          # Claude directory ingests plugin/ only; keep plugin/ strictly free of
+          # scripts, symlinks, executable modes, shebangs, and disallowed extensions.
+          allowed_plugin_exact = {"plugin/LICENSE"}
+          allowed_root_exact = {
+              "LICENSE",
+              ".gitignore",
+              ".github/CODEOWNERS",
+              ".github/workflows/actions.lock",
+              "scripts/build-portal-zip.mjs",
+              "scripts/build-portal-zip.test.mjs",
+          }
           allowed_exts = {".md", ".json", ".yml", ".yaml", ".png"}
-          script_dir_re = re.compile(r"(^|/)(scripts|\.github/scripts)/")
+          plugin_script_dir_re = re.compile(r"(^|/)scripts/")
+          github_script_dir_re = re.compile(r"(^|/)\.github/scripts/")
           bad_files = []
+          plugin_count = 0
+          def has_shebang(path):
+              if not path.is_file():
+                  return False
+              with path.open("rb") as fh:
+                  return fh.read(2) == b"#!"
+
           for mode, rel in entries:
               p = Path(rel)
               reason = None
-              if script_dir_re.search(rel):
-                  reason = "forbidden scripts directory"
-              elif mode == "120000":
+              in_plugin = rel.startswith("plugin/")
+              if in_plugin:
+                  plugin_count += 1
+              if mode == "120000":
                   reason = "symlink not allowed"
               elif mode == "100755":
                   reason = "executable git mode 100755"
-              elif rel not in allowed_exact and p.suffix.lower() not in allowed_exts:
-                  reason = f"disallowed file type ({p.suffix or 'no extension'})"
-              elif p.is_file():
-                  with p.open("rb") as fh:
-                      if fh.read(2) == b"#!":
-                          reason = "shebang header"
+              elif has_shebang(p):
+                  reason = "shebang header"
+              elif in_plugin:
+                  if plugin_script_dir_re.search(rel):
+                      reason = "forbidden scripts directory inside plugin/"
+                  elif rel not in allowed_plugin_exact and p.suffix.lower() not in allowed_exts:
+                      reason = f"disallowed file type in plugin/ ({p.suffix or 'no extension'})"
+              else:
+                  if github_script_dir_re.search(rel):
+                      reason = "forbidden .github/scripts directory"
+                  elif rel not in allowed_root_exact and p.suffix.lower() not in allowed_exts:
+                      reason = f"disallowed file type ({p.suffix or 'no extension'})"
               if reason:
                   bad_files.append(f"{rel} ({reason})")
           if bad_files:
@@ -104,11 +130,24 @@ jobs:
                       sys.exit(1)
 
           mcp = json.loads(Path("plugin/.mcp.json").read_text(encoding="utf-8"))
-          if mcp.get("mcpServers", {}).get("majir", {}).get("url") != "https://mcp.majir.shop/mcp":
+          majir_server = mcp.get("mcpServers", {}).get("majir")
+          if not isinstance(majir_server, dict) or majir_server.get("url") != "https://mcp.majir.shop/mcp":
               print("::error::plugin/.mcp.json must point to https://mcp.majir.shop/mcp", file=sys.stderr)
               sys.exit(1)
+          extensions = majir_server.get("extensions")
+          openai_ext = extensions.get("com.openai") if isinstance(extensions, dict) else None
+          auth = openai_ext.get("auth") if isinstance(openai_ext, dict) else None
+          if not isinstance(auth, dict) or auth.get("type") != "mixed":
+              print("::error::plugin/.mcp.json mcpServers.majir must declare mixed auth", file=sys.stderr)
+              sys.exit(1)
+          for field in ("authorizationUrl", "tokenUrl"):
+              raw_url = auth.get(field)
+              parsed = urlparse(raw_url) if isinstance(raw_url, str) else None
+              if not parsed or parsed.scheme != "https" or not parsed.netloc:
+                  print(f"::error::plugin/.mcp.json mixed auth {field} must be a valid HTTPS URL", file=sys.stderr)
+                  sys.exit(1)
 
-          print(f"Compliance check passed: {len(entries)} tracked files, version {plugin_ver}, zero script files.")
+          print(f"Compliance check passed: {len(entries)} tracked files ({plugin_count} in plugin/), version {plugin_ver}, zero plugin scripts.")
           PY
 
       - name: Check release tag is signed
