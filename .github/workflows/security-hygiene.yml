@@ -48,7 +48,6 @@ jobs:
           import subprocess
           import sys
           from pathlib import Path
-          from urllib.parse import urlparse
 
           stage_lines = subprocess.check_output(["git", "ls-files", "--stage", "-z"]).decode("utf-8", "replace").split("\x00")
           entries = []
@@ -110,10 +109,24 @@ jobs:
               sys.exit(1)
 
           manifest = json.loads(Path("plugin/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
+          if not isinstance(manifest, dict):
+              print("::error::plugin/.claude-plugin/plugin.json must be a JSON object", file=sys.stderr)
+              sys.exit(1)
+          for forbidden_field in ("onboardingSkill", "extensions", "auth"):
+              if forbidden_field in manifest:
+                  print(f"::error::plugin/.claude-plugin/plugin.json must not include '{forbidden_field}' in Git (keep Git Claude-pure; OpenAI metadata is injected only into the built ZIP)", file=sys.stderr)
+                  sys.exit(1)
+          if manifest.get("icon") != "./.claude-plugin/icon.png":
+              print(f"::error::plugin/.claude-plugin/plugin.json icon must be './.claude-plugin/icon.png' (got {manifest.get('icon')!r})", file=sys.stderr)
+              sys.exit(1)
+          if not Path("plugin/skills/get-started/SKILL.md").is_file():
+              print("::error::Missing plugin/skills/get-started/SKILL.md required for OpenAI ZIP injection", file=sys.stderr)
+              sys.exit(1)
+
           plugin_ver = manifest.get("version")
           changelog_lines = Path("plugin/CHANGELOG.md").read_text(encoding="utf-8").splitlines()
           first_h2 = next((line.strip() for line in changelog_lines if re.match(r"^##(?:\s|$)", line.lstrip())), None)
-          m = re.match(r"^##\s+\[?([0-9]+\.[0-9]+\.[0-9]+)\]?(?:\s|$)", first_h2 or "")
+          m = re.match(r"^##\s+\[?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\]?(?:\s|$)", first_h2 or "")
           top_ver = m.group(1) if m else None
           if not plugin_ver or plugin_ver != top_ver:
               print(f"::error::plugin.json version ({plugin_ver}) does not match first CHANGELOG release heading ({first_h2})", file=sys.stderr)
@@ -121,6 +134,22 @@ jobs:
 
           retired = ("propose_best_move", "majir-savings", "majir-redemption")
           text_ext_re = re.compile(r"\.(md|txt|json|yml|yaml)$", re.IGNORECASE)
+          prose_rules = [
+              ("install section heading", re.compile(r"^#{1,6}\s+install(?:ation|ing)?\b", re.IGNORECASE | re.MULTILINE)),
+              ("install or shell command", re.compile(r"\b(?:claude\s+(?:--[a-z0-9-]+|install\b|plugin\s+(?:install|add|remove|uninstall|update|enable|disable|list|marketplace)\b|mcp\s+(?:add|remove|list|get|serve)\b)|(?:npm|pnpm|yarn|bun|pip3?|uv|brew|apt(?:-get)?|cargo|docker|git)\s+(?:install|i|add|run|exec|dlx|clone|pull|build)\b|(?:npx|uvx)\s+[a-z0-9@._/-]+|(?:curl|wget|chmod|sudo)\b|(?:node|python3?)\s+(?:-[ec]\b|-m\s+pip\b|\S+\.(?:m?js|cjs|py)\b))|(?:^|[\s`'\"(\[])(?:bash|sh|zsh)\s+(?:-[a-z]+|\S+\.sh\b)", re.IGNORECASE | re.MULTILINE)),
+              ("forbidden path .mcp.json", re.compile(r"(?:^|[^\w])\.mcp\.json\b", re.IGNORECASE)),
+              ("forbidden path .claude-plugin", re.compile(r"(?:^|[^\w])\.claude-plugin(?:\b|/)", re.IGNORECASE)),
+              ("forbidden path .agents", re.compile(r"(?:^|[^\w])\.agents(?:\b|/)", re.IGNORECASE)),
+              ("forbidden path .github/", re.compile(r"(?:^|[^\w])\.github(?:/|\b)", re.IGNORECASE)),
+              ("CLI flag (--...)", re.compile(r"(?:^|[\s`'\"(\[])--[a-z0-9][a-z0-9-]*", re.IGNORECASE | re.MULTILINE)),
+              ('restricted word "settings"', re.compile(r"\bsettings\b", re.IGNORECASE)),
+              ('restricted word "OAuth"', re.compile(r"\boauth2?\b", re.IGNORECASE)),
+              ('restricted word "Codex"', re.compile(r"\bcodex\b", re.IGNORECASE)),
+              ("bare URL or web address", re.compile(r"https?://\S+|\bwww\.[a-z0-9-]+\.[a-z]{2,}\b|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|shop|dev|app|co|gov|edu)\b(?:/[^\s`'\"<>)]*)?", re.IGNORECASE)),
+              ("Markdown link or relative placeholder", re.compile(r"!?\[[^\]\n]+\]\([^)\n]*\)|\[[^\]\n]*<[^>\n]+>[^\]\n]*\]|(?:^|[\s`'\"(\[])\.\.?/[^\s`'\")\]]+")),
+              ("em dash (U+2014)", re.compile(r"\u2014")),
+          ]
+          prose_violations = []
           for _, rel in entries:
               if rel in ("README.md", "plugin/README.md") or (rel.startswith("plugin/skills/") and text_ext_re.search(rel)):
                   body = Path(rel).read_text(encoding="utf-8")
@@ -128,27 +157,46 @@ jobs:
                   if hits:
                       print(f"::error::{rel} contains retired references: {hits}", file=sys.stderr)
                       sys.exit(1)
+              if rel.startswith("plugin/") and rel.lower().endswith(".md"):
+                  body = Path(rel).read_text(encoding="utf-8")
+                  for label, pat in prose_rules:
+                      hit = pat.search(body)
+                      if hit:
+                          prose_violations.append(f"{rel}: {label} ({hit.group(0).strip()!r})")
+          if prose_violations:
+              print("::error::Claude directory prose compliance violations in plugin markdown:", prose_violations, file=sys.stderr)
+              sys.exit(1)
 
           mcp = json.loads(Path("plugin/.mcp.json").read_text(encoding="utf-8"))
-          majir_server = mcp.get("mcpServers", {}).get("majir")
-          if not isinstance(majir_server, dict) or majir_server.get("url") != "https://mcp.majir.shop/mcp":
-              print("::error::plugin/.mcp.json must point to https://mcp.majir.shop/mcp", file=sys.stderr)
+          if not isinstance(mcp, dict) or set(mcp.keys()) != {"mcpServers"}:
+              print("::error::plugin/.mcp.json must contain only 'mcpServers' in Git (Claude-pure)", file=sys.stderr)
               sys.exit(1)
-          extensions = majir_server.get("extensions")
-          openai_ext = extensions.get("com.openai") if isinstance(extensions, dict) else None
-          auth = openai_ext.get("auth") if isinstance(openai_ext, dict) else None
-          if not isinstance(auth, dict) or auth.get("type") != "mixed":
-              print("::error::plugin/.mcp.json mcpServers.majir must declare mixed auth", file=sys.stderr)
+          mcp_servers = mcp.get("mcpServers")
+          if not isinstance(mcp_servers, dict) or set(mcp_servers.keys()) != {"majir"}:
+              print("::error::plugin/.mcp.json mcpServers must contain only 'majir' in Git (Claude-pure)", file=sys.stderr)
               sys.exit(1)
-          for field in ("authorizationUrl", "tokenUrl"):
-              raw_url = auth.get(field)
-              parsed = urlparse(raw_url) if isinstance(raw_url, str) else None
-              if not parsed or parsed.scheme != "https" or not parsed.netloc:
-                  print(f"::error::plugin/.mcp.json mixed auth {field} must be a valid HTTPS URL", file=sys.stderr)
-                  sys.exit(1)
+          majir_server = mcp_servers.get("majir")
+          if not isinstance(majir_server, dict):
+              print("::error::plugin/.mcp.json mcpServers.majir must be a JSON object", file=sys.stderr)
+              sys.exit(1)
+          if "extensions" in majir_server:
+              print("::error::plugin/.mcp.json mcpServers.majir must not include 'extensions' in Git (keep Git Claude-pure; OpenAI metadata is injected only into the built ZIP)", file=sys.stderr)
+              sys.exit(1)
+          if set(majir_server.keys()) != {"type", "url"}:
+              print(f"::error::plugin/.mcp.json mcpServers.majir must contain only 'type' and 'url' in Git (got {sorted(majir_server.keys())})", file=sys.stderr)
+              sys.exit(1)
+          if majir_server.get("type") != "http" or majir_server.get("url") != "https://mcp.majir.shop/mcp":
+              print("::error::plugin/.mcp.json mcpServers.majir must be type 'http' with url 'https://mcp.majir.shop/mcp'", file=sys.stderr)
+              sys.exit(1)
 
-          print(f"Compliance check passed: {len(entries)} tracked files ({plugin_count} in plugin/), version {plugin_ver}, zero plugin scripts.")
+          print(f"Compliance check passed: {len(entries)} tracked files ({plugin_count} in plugin/), version {plugin_ver}, Claude-pure .mcp.json, zero plugin scripts, zero prose violations.")
           PY
+
+      - name: Run portal ZIP builder tests and verification
+        run: |
+          set -euo pipefail
+          npm test
+          npm run check:plugin
 
       - name: Check release tag is signed
         if: startsWith(github.ref, 'refs/tags/majir--v')

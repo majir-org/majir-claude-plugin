@@ -1,10 +1,14 @@
 /**
- * Repeatable portal ZIP builder and pre-packaging verifier for the Majir plugin.
+ * Repeatable OpenAI portal ZIP builder and Claude-pure pre-packaging verifier
+ * for the Majir plugin.
  *
- * Runs strict directory-hygiene, manifest/changelog sync, mixed-auth,
- * transparent 512x512 RGBA icon, and optional banned-term checks on `plugin/`,
- * then writes a byte-for-byte deterministic ZIP archive to
- * `dist/majir-plugin-v<version>.zip`.
+ * Enforces strict Claude-pure manifests in Git (`plugin/.mcp.json` and
+ * `plugin/.claude-plugin/plugin.json`), mandatory Claude directory prose
+ * compliance across all `plugin/*.md` files, manifest/changelog sync,
+ * transparent 512x512 RGBA icon verification, and optional env-var banned-term
+ * checks. Injects OpenAI `extensions["com.openai"]` metadata ONLY into the
+ * generated deterministic ZIP archive at `dist/majir-plugin-v<version>.zip`
+ * (never mutating `plugin/` on disk) and validates the zipped OpenAI manifests.
  *
  * Usage:
  *   node scripts/build-portal-zip.mjs [--check-only|--dry-run] [--json]
@@ -22,17 +26,102 @@ import {
 } from "node:fs";
 import { dirname, extname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deflateRawSync, inflateSync } from "node:zlib";
+import { deflateRawSync, inflateRawSync, inflateSync } from "node:zlib";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 export const REPO_ROOT = resolve(__dirname, "..");
+
+export const CLAUDE_PURE_MCP_URL = "https://mcp.majir.shop/mcp";
+export const OPENAI_ONBOARDING_SKILL_PATH = "./skills/get-started/SKILL.md";
+export const OPENAI_MCP_AUTH_EXTENSION = Object.freeze({
+  auth: Object.freeze({
+    type: "mixed",
+    authorizationUrl: "https://mcp.majir.shop/authorize",
+    tokenUrl: "https://mcp.majir.shop/token",
+    scopes: Object.freeze(["mcp:tools"]),
+    client: Object.freeze({
+      mode: "cimd",
+    }),
+  }),
+});
 
 const ALLOWED_PLUGIN_EXACT = new Set(["LICENSE"]);
 const ALLOWED_PLUGIN_EXTS = new Set([".md", ".json", ".yml", ".yaml", ".png"]);
 const TEXT_EXTS = new Set([".md", ".json", ".yml", ".yaml", ".txt"]);
 const IGNORED_OS_ENTRIES = new Set([".DS_Store", "__MACOSX"]);
 const RETIRED_REFERENCES = ["propose_best_move", "majir-savings", "majir-redemption"];
+
+const CLAUDE_MARKDOWN_COMPLIANCE_RULES = [
+  {
+    id: "install_heading",
+    description: "install section heading",
+    pattern: /^#{1,6}\s+install(?:ation|ing)?\b/im,
+  },
+  {
+    id: "install_command",
+    description: "install or shell command",
+    pattern:
+      /\b(?:claude\s+(?:--[a-z0-9-]+|install\b|plugin\s+(?:install|add|remove|uninstall|update|enable|disable|list|marketplace)\b|mcp\s+(?:add|remove|list|get|serve)\b)|(?:npm|pnpm|yarn|bun|pip3?|uv|brew|apt(?:-get)?|cargo|docker|git)\s+(?:install|i|add|run|exec|dlx|clone|pull|build)\b|(?:npx|uvx)\s+[a-z0-9@._/-]+|(?:curl|wget|chmod|sudo)\b|(?:node|python3?)\s+(?:-[ec]\b|-m\s+pip\b|\S+\.(?:m?js|cjs|py)\b))|(?:^|[\s`"'(\[])(?:bash|sh|zsh)\s+(?:-[a-z]+|\S+\.sh\b)/im,
+  },
+  {
+    id: "forbidden_path_mcp_json",
+    description: "forbidden path .mcp.json",
+    pattern: /(?:^|[^\w])\.mcp\.json\b/i,
+  },
+  {
+    id: "forbidden_path_claude_plugin",
+    description: "forbidden path .claude-plugin",
+    pattern: /(?:^|[^\w])\.claude-plugin(?:\b|\/)/i,
+  },
+  {
+    id: "forbidden_path_agents",
+    description: "forbidden path .agents",
+    pattern: /(?:^|[^\w])\.agents(?:\b|\/)/i,
+  },
+  {
+    id: "forbidden_path_github",
+    description: "forbidden path .github/",
+    pattern: /(?:^|[^\w])\.github(?:\/|\b)/i,
+  },
+  {
+    id: "cli_flag",
+    description: "CLI flag (--...)",
+    pattern: /(?:^|[\s`"'(\[])--[a-z0-9][a-z0-9-]*/im,
+  },
+  {
+    id: "restricted_word_settings",
+    description: 'restricted word "settings"',
+    pattern: /\bsettings\b/i,
+  },
+  {
+    id: "restricted_word_oauth",
+    description: 'restricted word "OAuth"',
+    pattern: /\boauth2?\b/i,
+  },
+  {
+    id: "restricted_word_codex",
+    description: 'restricted word "Codex"',
+    pattern: /\bcodex\b/i,
+  },
+  {
+    id: "bare_url",
+    description: "bare URL or web address",
+    pattern:
+      /https?:\/\/\S+|\bwww\.[a-z0-9-]+\.[a-z]{2,}\b|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|shop|dev|app|co|gov|edu)\b(?:\/[^\s`'"<>)]*)?/i,
+  },
+  {
+    id: "markdown_placeholder",
+    description: "Markdown link or relative placeholder",
+    pattern:
+      /!?\[[^\]\n]+\]\([^)\n]*\)|\[[^\]\n]*<[^>\n]+>[^\]\n]*\]|(?:^|[\s`"'(\[])\.\.?\/[^\s`'")\]]+/,
+  },
+  {
+    id: "em_dash",
+    description: "em dash (U+2014)",
+    pattern: /\u2014/,
+  },
+];
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -62,6 +151,10 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function isValidHttpsUrl(value) {
   if (typeof value !== "string" || !value.startsWith("https://")) {
     return false;
@@ -76,6 +169,24 @@ function isValidHttpsUrl(value) {
 
 function isIgnoredOsRelPath(relPath) {
   return relPath.split("/").some((segment) => IGNORED_OS_ENTRIES.has(segment));
+}
+
+export function scanMarkdownForClaudeCompliance(text) {
+  const violations = [];
+  for (const rule of CLAUDE_MARKDOWN_COMPLIANCE_RULES) {
+    const match = rule.pattern.exec(text);
+    if (match) {
+      violations.push({
+        id: rule.id,
+        description: rule.description,
+        sample: match[0].trim(),
+      });
+    }
+  }
+  return {
+    ok: violations.length === 0,
+    violations,
+  };
 }
 
 export function parseBannedTermsEnv(envValue = process.env.MAJIR_PLUGIN_BANNED_TERMS ?? "") {
@@ -422,6 +533,288 @@ export function createDeterministicZip(entries) {
   return Buffer.concat([...localParts, centralDir, eocd]);
 }
 
+export function readZipEntries(zipBuffer) {
+  const errors = [];
+  if (!Buffer.isBuffer(zipBuffer) || zipBuffer.length < 22) {
+    return { ok: false, entries: [], errors: ["ZIP archive is too small or invalid"] };
+  }
+
+  let eocdOffset = -1;
+  const minOffset = Math.max(0, zipBuffer.length - 65557);
+  for (let pos = zipBuffer.length - 22; pos >= minOffset; pos--) {
+    if (zipBuffer.readUInt32LE(pos) === 0x06054b50) {
+      const commentLen = zipBuffer.readUInt16LE(pos + 20);
+      if (pos + 22 + commentLen === zipBuffer.length) {
+        eocdOffset = pos;
+        break;
+      }
+    }
+  }
+
+  if (eocdOffset === -1) {
+    return { ok: false, entries: [], errors: ["ZIP archive is missing end-of-central-directory record"] };
+  }
+
+  const totalEntries = zipBuffer.readUInt16LE(eocdOffset + 10);
+  const cdSize = zipBuffer.readUInt32LE(eocdOffset + 12);
+  const cdOffset = zipBuffer.readUInt32LE(eocdOffset + 16);
+  if (cdOffset + cdSize > eocdOffset) {
+    return { ok: false, entries: [], errors: ["ZIP central directory extends beyond archive"] };
+  }
+
+  const entries = [];
+  let cursor = cdOffset;
+  for (let i = 0; i < totalEntries; i++) {
+    if (cursor + 46 > cdOffset + cdSize) {
+      errors.push(`ZIP central directory entry ${i} is truncated`);
+      break;
+    }
+    if (zipBuffer.readUInt32LE(cursor) !== 0x02014b50) {
+      errors.push(`ZIP central directory entry ${i} has invalid signature`);
+      break;
+    }
+
+    const method = zipBuffer.readUInt16LE(cursor + 10);
+    const expectedCrc = zipBuffer.readUInt32LE(cursor + 16);
+    const compSize = zipBuffer.readUInt32LE(cursor + 20);
+    const uncompSize = zipBuffer.readUInt32LE(cursor + 24);
+    const nameLen = zipBuffer.readUInt16LE(cursor + 28);
+    const extraLen = zipBuffer.readUInt16LE(cursor + 30);
+    const commentLen = zipBuffer.readUInt16LE(cursor + 32);
+    const localOffset = zipBuffer.readUInt32LE(cursor + 42);
+
+    const nameEnd = cursor + 46 + nameLen;
+    if (nameEnd + extraLen + commentLen > cdOffset + cdSize) {
+      errors.push(`ZIP central directory entry ${i} metadata is truncated`);
+      break;
+    }
+    const name = zipBuffer.subarray(cursor + 46, nameEnd).toString("utf8");
+    cursor = nameEnd + extraLen + commentLen;
+
+    if (localOffset + 30 > cdOffset || zipBuffer.readUInt32LE(localOffset) !== 0x04034b50) {
+      errors.push(`ZIP local header for ${name} is missing or invalid`);
+      continue;
+    }
+    const localNameLen = zipBuffer.readUInt16LE(localOffset + 26);
+    const localExtraLen = zipBuffer.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    if (dataStart > cdOffset) {
+      errors.push(`ZIP local header for ${name} extends beyond central directory`);
+      continue;
+    }
+    const localName = zipBuffer
+      .subarray(localOffset + 30, localOffset + 30 + localNameLen)
+      .toString("utf8");
+    if (localName !== name) {
+      errors.push(`ZIP entry name mismatch between central directory (${name}) and local header (${localName})`);
+      continue;
+    }
+
+    const dataEnd = dataStart + compSize;
+    if (dataEnd > cdOffset) {
+      errors.push(`ZIP entry ${name} payload is truncated`);
+      continue;
+    }
+
+    const payload = zipBuffer.subarray(dataStart, dataEnd);
+    let data;
+    try {
+      if (method === 0) {
+        data = Buffer.from(payload);
+      } else if (method === 8) {
+        data = inflateRawSync(payload);
+      } else {
+        errors.push(`ZIP entry ${name} uses unsupported compression method (${method})`);
+        continue;
+      }
+    } catch (error) {
+      errors.push(
+        `ZIP entry ${name} decompression failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      continue;
+    }
+
+    if (data.length !== uncompSize) {
+      errors.push(`ZIP entry ${name} size mismatch (expected ${uncompSize}, got ${data.length})`);
+      continue;
+    }
+    const actualCrc = crc32(data);
+    if (actualCrc !== expectedCrc) {
+      errors.push(`ZIP entry ${name} CRC32 mismatch`);
+      continue;
+    }
+
+    entries.push({ name, data });
+  }
+
+  return { ok: errors.length === 0, entries, errors };
+}
+
+export function injectOpenAiZipMetadata(entries) {
+  return entries.map((entry) => {
+    if (entry.name === ".mcp.json") {
+      const parsed = JSON.parse(entry.data.toString("utf8"));
+      const openAiMcp = {
+        ...parsed,
+        mcpServers: {
+          ...parsed.mcpServers,
+          majir: {
+            ...parsed.mcpServers.majir,
+            extensions: {
+              "com.openai": {
+                auth: {
+                  type: OPENAI_MCP_AUTH_EXTENSION.auth.type,
+                  authorizationUrl: OPENAI_MCP_AUTH_EXTENSION.auth.authorizationUrl,
+                  tokenUrl: OPENAI_MCP_AUTH_EXTENSION.auth.tokenUrl,
+                  scopes: [...OPENAI_MCP_AUTH_EXTENSION.auth.scopes],
+                  client: {
+                    mode: OPENAI_MCP_AUTH_EXTENSION.auth.client.mode,
+                  },
+                },
+              },
+            },
+          },
+        },
+      };
+      return {
+        name: entry.name,
+        data: Buffer.from(`${JSON.stringify(openAiMcp, null, 2)}\n`, "utf8"),
+      };
+    }
+
+    if (entry.name === ".claude-plugin/plugin.json") {
+      const parsed = JSON.parse(entry.data.toString("utf8"));
+      const openAiManifest = {
+        ...parsed,
+        extensions: {
+          "com.openai": {
+            onboardingSkill: OPENAI_ONBOARDING_SKILL_PATH,
+          },
+        },
+      };
+      return {
+        name: entry.name,
+        data: Buffer.from(`${JSON.stringify(openAiManifest, null, 2)}\n`, "utf8"),
+      };
+    }
+
+    return entry;
+  });
+}
+
+export function validateOpenAiZipEntries(entries) {
+  const errors = [];
+  const entryMap = new Map(entries.map((entry) => [entry.name, entry.data]));
+
+  // Validate zipped .mcp.json OpenAI mixed-auth extension.
+  const mcpBuf = entryMap.get(".mcp.json");
+  if (!mcpBuf) {
+    errors.push("Zipped OpenAI artifact is missing .mcp.json");
+  } else {
+    try {
+      const mcp = JSON.parse(mcpBuf.toString("utf8"));
+      const majirServer = mcp?.mcpServers?.majir;
+      if (!isPlainObject(majirServer)) {
+        errors.push("Zipped .mcp.json is missing mcpServers.majir object");
+      } else {
+        if (majirServer.type !== "http") {
+          errors.push(
+            `Zipped .mcp.json mcpServers.majir.type must be "http" (got ${JSON.stringify(majirServer.type)})`,
+          );
+        }
+        if (majirServer.url !== CLAUDE_PURE_MCP_URL) {
+          errors.push(
+            `Zipped .mcp.json mcpServers.majir.url must be "${CLAUDE_PURE_MCP_URL}" (got ${JSON.stringify(majirServer.url)})`,
+          );
+        }
+        const auth = majirServer.extensions?.["com.openai"]?.auth;
+        if (!isPlainObject(auth)) {
+          errors.push('Zipped .mcp.json is missing extensions["com.openai"].auth');
+        } else {
+          if (auth.type !== "mixed") {
+            errors.push(
+              `Zipped .mcp.json extensions["com.openai"].auth.type must be "mixed" (got ${JSON.stringify(auth.type)})`,
+            );
+          }
+          if (
+            !isValidHttpsUrl(auth.authorizationUrl) ||
+            auth.authorizationUrl !== OPENAI_MCP_AUTH_EXTENSION.auth.authorizationUrl
+          ) {
+            errors.push(
+              `Zipped .mcp.json authorizationUrl must be "${OPENAI_MCP_AUTH_EXTENSION.auth.authorizationUrl}"`,
+            );
+          }
+          if (
+            !isValidHttpsUrl(auth.tokenUrl) ||
+            auth.tokenUrl !== OPENAI_MCP_AUTH_EXTENSION.auth.tokenUrl
+          ) {
+            errors.push(
+              `Zipped .mcp.json tokenUrl must be "${OPENAI_MCP_AUTH_EXTENSION.auth.tokenUrl}"`,
+            );
+          }
+          const expectedScopes = OPENAI_MCP_AUTH_EXTENSION.auth.scopes;
+          const scopesValid =
+            Array.isArray(auth.scopes) &&
+            auth.scopes.length === expectedScopes.length &&
+            expectedScopes.every((scope, idx) => auth.scopes[idx] === scope);
+          if (!scopesValid) {
+            errors.push(
+              `Zipped .mcp.json scopes must match live OAuth metadata ${JSON.stringify(expectedScopes)} (got ${JSON.stringify(auth.scopes)})`,
+            );
+          }
+          if (auth.client?.mode !== "cimd") {
+            errors.push(
+              `Zipped .mcp.json client.mode must be "cimd" (got ${JSON.stringify(auth.client?.mode)})`,
+            );
+          }
+        }
+      }
+    } catch (error) {
+      errors.push(
+        `Invalid JSON in zipped .mcp.json: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  // Validate zipped .claude-plugin/plugin.json OpenAI onboardingSkill extension.
+  const manifestBuf = entryMap.get(".claude-plugin/plugin.json");
+  if (!manifestBuf) {
+    errors.push("Zipped OpenAI artifact is missing .claude-plugin/plugin.json");
+  } else {
+    try {
+      const manifest = JSON.parse(manifestBuf.toString("utf8"));
+      if (!isPlainObject(manifest)) {
+        errors.push("Zipped .claude-plugin/plugin.json must be a JSON object");
+      } else {
+        if ("onboardingSkill" in manifest) {
+          errors.push(
+            'Zipped .claude-plugin/plugin.json must not include top-level "onboardingSkill" (use extensions["com.openai"].onboardingSkill)',
+          );
+        }
+        const onboardingSkill = manifest.extensions?.["com.openai"]?.onboardingSkill;
+        if (onboardingSkill !== OPENAI_ONBOARDING_SKILL_PATH) {
+          errors.push(
+            `Zipped .claude-plugin/plugin.json extensions["com.openai"].onboardingSkill must be "${OPENAI_ONBOARDING_SKILL_PATH}" (got ${JSON.stringify(onboardingSkill)})`,
+          );
+        } else {
+          const targetEntryName = onboardingSkill.replace(/^\.\//, "");
+          if (!entryMap.has(targetEntryName)) {
+            errors.push(
+              `Zipped OpenAI artifact is missing onboarding skill file ${targetEntryName}`,
+            );
+          }
+        }
+      }
+    } catch (error) {
+      errors.push(
+        `Invalid JSON in zipped .claude-plugin/plugin.json: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
 export function verifyAndCollectPlugin(repoRoot = REPO_ROOT, { bannedTerms } = {}) {
   const pluginDir = join(repoRoot, "plugin");
   const isGitWorktree = existsSync(join(repoRoot, ".git"));
@@ -432,14 +825,19 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT, { bannedTerms } = {
     return { ok: false, version: null, errors: ["plugin/ directory does not exist"], checks };
   }
 
-  // 1. plugin/.claude-plugin/plugin.json
+  // 1. plugin/.claude-plugin/plugin.json (must stay Claude-pure in Git)
   const manifestPath = join(pluginDir, ".claude-plugin", "plugin.json");
   let manifest = null;
   if (!existsSync(manifestPath)) {
     errors.push("Missing plugin/.claude-plugin/plugin.json");
   } else {
     try {
-      manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+      const parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
+      if (!isPlainObject(parsed)) {
+        errors.push("plugin/.claude-plugin/plugin.json must be a JSON object");
+      } else {
+        manifest = parsed;
+      }
     } catch (error) {
       errors.push(
         `Invalid JSON in plugin/.claude-plugin/plugin.json: ${error instanceof Error ? error.message : String(error)}`,
@@ -456,6 +854,26 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT, { bannedTerms } = {
   if (manifest && manifest.icon !== "./.claude-plugin/icon.png") {
     errors.push(
       `plugin/.claude-plugin/plugin.json icon must be "./.claude-plugin/icon.png" (got ${JSON.stringify(manifest.icon)})`,
+    );
+  }
+  if (manifest && "onboardingSkill" in manifest) {
+    errors.push(
+      'plugin/.claude-plugin/plugin.json must not include top-level "onboardingSkill" in Git (OpenAI extensions["com.openai"].onboardingSkill is injected only into the built ZIP)',
+    );
+  }
+  if (manifest && "extensions" in manifest) {
+    errors.push(
+      'plugin/.claude-plugin/plugin.json must not include "extensions" in Git (keep Git Claude-pure; OpenAI metadata is injected only into the built ZIP)',
+    );
+  }
+  if (manifest && "auth" in manifest) {
+    errors.push('plugin/.claude-plugin/plugin.json must not include "auth" in Git');
+  }
+
+  const onboardingRelPath = OPENAI_ONBOARDING_SKILL_PATH.replace(/^\.\//, "");
+  if (!existsSync(join(pluginDir, ...onboardingRelPath.split("/")))) {
+    errors.push(
+      `Missing plugin/${onboardingRelPath} required for OpenAI ZIP injection`,
     );
   }
 
@@ -502,40 +920,81 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT, { bannedTerms } = {
     }
   }
 
-  // 3. Mixed auth and MCP endpoint verification strictly on plugin/.mcp.json
+  // 3. Strict Claude-pure MCP endpoint verification on Git's plugin/.mcp.json
   const mcpPath = join(pluginDir, ".mcp.json");
   if (!existsSync(mcpPath)) {
     errors.push("Missing plugin/.mcp.json");
   } else {
     try {
       const mcp = JSON.parse(readFileSync(mcpPath, "utf8"));
-      const majirServer = mcp?.mcpServers?.majir;
-      if (majirServer?.url !== "https://mcp.majir.shop/mcp") {
-        errors.push(
-          `plugin/.mcp.json mcpServers.majir.url must be "https://mcp.majir.shop/mcp" (got ${JSON.stringify(majirServer?.url)})`,
-        );
+      let mcpValid = true;
+      if (!isPlainObject(mcp)) {
+        errors.push("plugin/.mcp.json must be a JSON object");
+        mcpValid = false;
       } else {
-        checks.push("mcp_url: https://mcp.majir.shop/mcp");
+        if ("extensions" in mcp) {
+          errors.push(
+            'plugin/.mcp.json must not include "extensions" in Git (keep Git Claude-pure; OpenAI metadata is injected only into the built ZIP)',
+          );
+          mcpValid = false;
+        }
+        const extraTopKeys = Object.keys(mcp).filter(
+          (key) => key !== "mcpServers" && key !== "extensions",
+        );
+        if (extraTopKeys.length > 0) {
+          errors.push(
+            `plugin/.mcp.json must contain only "mcpServers" in Git (unexpected keys: ${extraTopKeys.join(", ")})`,
+          );
+          mcpValid = false;
+        }
+        if (!isPlainObject(mcp.mcpServers)) {
+          errors.push("plugin/.mcp.json must contain an mcpServers object");
+          mcpValid = false;
+        } else {
+          const extraServers = Object.keys(mcp.mcpServers).filter((key) => key !== "majir");
+          if (extraServers.length > 0) {
+            errors.push(
+              `plugin/.mcp.json mcpServers must contain only "majir" in Git (unexpected servers: ${extraServers.join(", ")})`,
+            );
+            mcpValid = false;
+          }
+          const majirServer = mcp.mcpServers.majir;
+          if (!isPlainObject(majirServer)) {
+            errors.push("plugin/.mcp.json must contain mcpServers.majir object");
+            mcpValid = false;
+          } else {
+            if ("extensions" in majirServer) {
+              errors.push(
+                'plugin/.mcp.json mcpServers.majir must not include "extensions" in Git (keep Git Claude-pure; OpenAI auth metadata is injected only into the built ZIP)',
+              );
+              mcpValid = false;
+            }
+            const extraServerKeys = Object.keys(majirServer).filter(
+              (key) => key !== "type" && key !== "url" && key !== "extensions",
+            );
+            if (extraServerKeys.length > 0) {
+              errors.push(
+                `plugin/.mcp.json mcpServers.majir must contain only "type" and "url" in Git (unexpected keys: ${extraServerKeys.join(", ")})`,
+              );
+              mcpValid = false;
+            }
+            if (majirServer.type !== "http") {
+              errors.push(
+                `plugin/.mcp.json mcpServers.majir.type must be "http" (got ${JSON.stringify(majirServer.type)})`,
+              );
+              mcpValid = false;
+            }
+            if (majirServer.url !== CLAUDE_PURE_MCP_URL) {
+              errors.push(
+                `plugin/.mcp.json mcpServers.majir.url must be "${CLAUDE_PURE_MCP_URL}" (got ${JSON.stringify(majirServer.url)})`,
+              );
+              mcpValid = false;
+            }
+          }
+        }
       }
-
-      const auth = majirServer?.extensions?.["com.openai"]?.auth;
-      if (auth?.type !== "mixed") {
-        errors.push(
-          `plugin/.mcp.json mcpServers.majir must declare mixed auth (extensions["com.openai"].auth.type === "mixed", got ${JSON.stringify(auth?.type)})`,
-        );
-      } else {
-        let authUrlsValid = true;
-        if (!isValidHttpsUrl(auth.authorizationUrl)) {
-          errors.push("plugin/.mcp.json mixed auth authorizationUrl must be a valid HTTPS URL");
-          authUrlsValid = false;
-        }
-        if (!isValidHttpsUrl(auth.tokenUrl)) {
-          errors.push("plugin/.mcp.json mixed auth tokenUrl must be a valid HTTPS URL");
-          authUrlsValid = false;
-        }
-        if (authUrlsValid) {
-          checks.push("auth_mode: mixed in plugin/.mcp.json (HTTPS authorizationUrl and tokenUrl)");
-        }
+      if (mcpValid) {
+        checks.push(`mcp_claude_pure: type=http url=${CLAUDE_PURE_MCP_URL} (no extensions in Git)`);
       }
     } catch (error) {
       errors.push(
@@ -561,14 +1020,15 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT, { bannedTerms } = {
     }
   }
 
-  // 5. Hygiene and optional env-var banned-term scan inside plugin/
+  // 5. Hygiene, mandatory Claude directory prose compliance, and optional env-var banned-term scan
   const extraBanned = Array.isArray(bannedTerms) ? bannedTerms : parseBannedTermsEnv();
   const { files: collected, errors: collectErrors } = isGitWorktree
     ? collectGitTrackedPluginFiles(repoRoot, pluginDir)
     : walkPluginFiles(pluginDir);
   errors.push(...collectErrors);
 
-  const zipEntries = [];
+  const rawEntries = [];
+  let markdownFilesChecked = 0;
   for (const item of collected) {
     const baseName = posix.basename(item.relPath);
     const ext = extname(item.relPath).toLowerCase();
@@ -596,10 +1056,23 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT, { bannedTerms } = {
 
     if (ALLOWED_PLUGIN_EXACT.has(baseName) || TEXT_EXTS.has(ext)) {
       const text = buf.toString("utf8");
+      let fileFailed = false;
       const scan = scanTextForDisallowedTerms(text, extraBanned);
       if (scan.matched) {
         errors.push(`plugin/${item.relPath}: contains ${scan.reason}`);
-        continue;
+        fileFailed = true;
+      }
+      if (ext === ".md") {
+        markdownFilesChecked += 1;
+        const proseScan = scanMarkdownForClaudeCompliance(text);
+        if (!proseScan.ok) {
+          for (const violation of proseScan.violations) {
+            errors.push(
+              `plugin/${item.relPath}: Claude directory prose compliance violation (${violation.description}: ${JSON.stringify(violation.sample)})`,
+            );
+          }
+          fileFailed = true;
+        }
       }
       if (item.relPath === "README.md" || item.relPath.startsWith("skills/")) {
         const retiredHits = RETIRED_REFERENCES.filter((term) => text.includes(term));
@@ -607,17 +1080,23 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT, { bannedTerms } = {
           errors.push(
             `plugin/${item.relPath}: contains retired references (${retiredHits.join(", ")})`,
           );
-          continue;
+          fileFailed = true;
         }
+      }
+      if (fileFailed) {
+        continue;
       }
     }
 
-    zipEntries.push({ name: item.relPath, data: buf });
+    rawEntries.push({ name: item.relPath, data: buf });
   }
   if (errors.length === 0) {
     const sourceLabel = isGitWorktree ? "git-tracked files" : "fixture files";
     checks.push(
-      `plugin_hygiene: ${zipEntries.length} ${sourceLabel}, zero .svg/scripts/shebangs/banned terms`,
+      `plugin_hygiene: ${rawEntries.length} ${sourceLabel}, zero .svg/scripts/shebangs/banned terms`,
+    );
+    checks.push(
+      `claude_prose_compliance: ${markdownFilesChecked} plugin markdown files passed mandatory directory prose rules`,
     );
   }
 
@@ -648,6 +1127,26 @@ export function verifyAndCollectPlugin(repoRoot = REPO_ROOT, { bannedTerms } = {
     }
   }
 
+  // 7. Inject OpenAI extensions["com.openai"] metadata ONLY into the in-memory ZIP entries.
+  let zipEntries = rawEntries;
+  if (errors.length === 0) {
+    try {
+      zipEntries = injectOpenAiZipMetadata(rawEntries);
+      const openAiCheck = validateOpenAiZipEntries(zipEntries);
+      if (!openAiCheck.ok) {
+        errors.push(...openAiCheck.errors);
+      } else {
+        checks.push(
+          'openai_zip_manifest: injected extensions["com.openai"] (mixed/cimd auth scopes=["mcp:tools"] + onboardingSkill="./skills/get-started/SKILL.md") into ZIP only',
+        );
+      }
+    } catch (error) {
+      errors.push(
+        `Failed to inject OpenAI ZIP metadata: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   return {
     ok: errors.length === 0,
     version: version || null,
@@ -675,6 +1174,29 @@ export function buildPortalZip({ repoRoot = REPO_ROOT, checkOnly = false, banned
   const zipPath = join(distDir, zipFileName);
   const zipRelPath = posix.join("dist", zipFileName);
   const zipBuffer = createDeterministicZip(result.entries);
+
+  // Round-trip verify the generated ZIP bytes and its injected OpenAI manifests.
+  const unpacked = readZipEntries(zipBuffer);
+  if (!unpacked.ok) {
+    return {
+      ok: false,
+      version: result.version ?? null,
+      checkOnly,
+      checks: result.checks,
+      errors: unpacked.errors,
+    };
+  }
+  const zippedValidation = validateOpenAiZipEntries(unpacked.entries);
+  if (!zippedValidation.ok) {
+    return {
+      ok: false,
+      version: result.version ?? null,
+      checkOnly,
+      checks: result.checks,
+      errors: zippedValidation.errors,
+    };
+  }
+
   const sha256 = sha256Hex(zipBuffer);
 
   if (!checkOnly) {
